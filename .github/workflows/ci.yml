@@ -40,9 +40,9 @@ jobs:
 
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
-      # Cachix is optional until the cache exists. Set repository variable
-      # CACHIX_CACHE_NAME (e.g. blood-nix) and, to push, secret
-      # CACHIX_AUTH_TOKEN. Fork PRs get no token, so cachix-action is read-only.
+      # Repository variable CACHIX_CACHE_NAME=steveyackey-blood-nix and secret
+      # CACHIX_AUTH_TOKEN (write access) are configured. PRs never push; fork
+      # PRs also get no token, so cachix-action stays read-only there.
       - name: Check whether the Cachix cache exists
         id: cache
         if: vars.CACHIX_CACHE_NAME != ''

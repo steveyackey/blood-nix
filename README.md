@@ -339,33 +339,30 @@ the last step to a `gh pr create`/auto-merge.)
 
 ## Binary cache (Cachix)
 
-The cache is ready to turn on; nothing is required until it exists.
+Builds are published to the public Cachix cache
+[`steveyackey-blood-nix`](https://steveyackey-blood-nix.cachix.org)
+(public key `steveyackey-blood-nix.cachix.org-1:cT3U0YUaMLIL+M23RYL0/bxAk6vpZkrsFP/zxA73d1A=`).
+`flake.nix` declares it in `nixConfig`, so Nix uses it automatically when the
+flake is trusted (`--accept-flake-config` or `trusted-users`). To add it
+without trusting flake config:
 
-1. Create the Cachix cache (suggested name `blood-nix`; any name works):
-   `cachix create blood-nix`.
-2. In GitHub: add repository **variable** `CACHIX_CACHE_NAME=blood-nix` and
-   **secret** `CACHIX_AUTH_TOKEN` (a Cachix auth token with write access). The
-   CI workflow probes `https://$CACHIX_CACHE_NAME.cachix.org/nix-cache-info`
-   and skips all Cachix steps until the variable is set and the cache is live;
-   fork PRs run read-only because no token is exposed.
-3. After the first CI push, uncomment `nixConfig` in `flake.nix` and replace
-   the placeholder public key with the real one from `cachix cache info` /
-   the Cachix dashboard. Flake `nixConfig` is only honored when the flake is
-   trusted (`--accept-flake-config` or `trusted-users`), so keep user
-   instructions in `README.md` current.
-4. Users add the substituter themselves:
+```sh
+cachix use steveyackey-blood-nix
+# or in ~/.config/nix/nix.conf:
+# substituters = https://steveyackey-blood-nix.cachix.org https://cache.nixos.org
+# trusted-public-keys = steveyackey-blood-nix.cachix.org-1:cT3U0YUaMLIL+M23RYL0/bxAk6vpZkrsFP/zxA73d1A= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+```
 
-   ```sh
-   cachix use blood-nix
-   # or in ~/.config/nix/nix.conf:
-   # substituters = https://blood-nix.cachix.org https://cache.nixos.org
-   # trusted-public-keys = blood-nix.cachix.org-1:<public-key> cache.nixos.org-1:...
-   ```
-
-CI pushes `blood`, skills, checks, editor packages, and the template's
-closures on pushes to `main`/tags; pull requests are read-only substitutes
-(the workflow disables pushing on `pull_request`), and user projects still
-build locally (the cache does not hold arbitrary project builds).
+The GitHub repository has the repository variable
+`CACHIX_CACHE_NAME=steveyackey-blood-nix` and the secret
+`CACHIX_AUTH_TOKEN` with write access. The CI workflow probes
+`https://$CACHIX_CACHE_NAME.cachix.org/nix-cache-info`, skips Cachix until the
+cache is live, and pushes `blood`, skills, checks, editor packages, and the
+template's closures on pushes to `main`/tags. Pull requests are read-only
+substitutes (the workflow disables pushing on `pull_request`). User projects
+still build locally; the cache does not hold arbitrary project builds. The
+scheduled `update-blood` workflow does not push to Cachix, so a new release is
+cached by the next CI run on `main`.
 
 ## Not provided
 

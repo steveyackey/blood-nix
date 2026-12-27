@@ -143,10 +143,13 @@
         '';
       };
 
-      # Uncomment once the Cachix cache exists (see README "Binary cache"):
-      # nixConfig = {
-      #   extra-substituters = [ "https://blood-nix.cachix.org" ];
-      #   extra-trusted-public-keys = [ "blood-nix.cachix.org-1:<real-key>" ];
-      # };
+      # Cachix binary cache (see README "Binary cache"). Nix honors this only
+      # when the flake is trusted (--accept-flake-config or trusted-users).
+      nixConfig = {
+        extra-substituters = [ "https://steveyackey-blood-nix.cachix.org" ];
+        extra-trusted-public-keys = [
+          "steveyackey-blood-nix.cachix.org-1:cT3U0YUaMLIL+M23RYL0/bxAk6vpZkrsFP/zxA73d1A="
+        ];
+      };
     };
 }
