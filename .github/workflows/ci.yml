@@ -1,0 +1,106 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: aarch64-darwin
+            runner: macos-15
+          - system: x86_64-linux
+            # Blood's Linux wrapper needs unprivileged user namespaces, which
+            # Ubuntu 24.04 restricts by default.
+            runner: ubuntu-22.04
+          - system: aarch64-linux
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      # Cachix is optional until the cache exists. Set repository variable
+      # CACHIX_CACHE_NAME (e.g. blood-nix) and, to push, secret
+      # CACHIX_AUTH_TOKEN. Fork PRs get no token, so cachix-action is read-only.
+      - name: Check whether the Cachix cache exists
+        id: cache
+        if: vars.CACHIX_CACHE_NAME != ''
+        env:
+          CACHE: ${{ vars.CACHIX_CACHE_NAME }}
+        run: |
+          if curl -fsS --max-time 15 "https://$CACHE.cachix.org/nix-cache-info" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Cachix cache '$CACHE' does not exist yet; continuing without it"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        if: vars.CACHIX_CACHE_NAME != '' && steps.cache.outputs.exists == 'true'
+        with:
+          name: ${{ vars.CACHIX_CACHE_NAME }}
+          authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name == 'pull_request' || secrets.CACHIX_AUTH_TOKEN == '' }}
+          pushFilter: "(-source$|nixpkgs\\.tar\\.gz$)"
+
+      - name: Evaluate every output on every system
+        run: nix flake check --all-systems --no-build --no-update-lock-file -L
+
+      - name: Check this system
+        run: nix flake check -L --no-update-lock-file
+
+      # `nix flake check` builds checks.* but only evaluates packages/devShells.
+      - name: Build packages
+        run: >-
+          nix build -L
+          .#packages.${{ matrix.system }}.default
+          .#packages.${{ matrix.system }}.neovim-blood
+          .#packages.${{ matrix.system }}.zed-blood-extension
+          .#packages.${{ matrix.system }}.blood-skill
+          .#packages.${{ matrix.system }}.blood-skill-nix
+          .#packages.${{ matrix.system }}.blood-skill-install
+          .#packages.${{ matrix.system }}.blood-grammar
+          .#packages.${{ matrix.system }}.blood-nvim
+
+      # The template is a standalone flake with a github: input; test it from
+      # a fresh directory, overriding the input with this checkout.
+      - name: Template
+        run: |
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          nix flake init -t "path:$GITHUB_WORKSPACE"
+          nix flake lock --override-input blood-nix "path:$GITHUB_WORKSPACE"
+          # GitHub Actions sets CI=true, which the shell skill hook respects;
+          # unset it here to exercise the template's opt-in installSkill = true.
+          env -u CI BLOOD_SKILL_INSTALL=1 \
+            nix develop --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file \
+            -c bash -c '
+              test -L .claude/skills/blood
+              test -L .agents/skills/blood
+              blood test
+            '
+          nix build --override-input blood-nix "path:$GITHUB_WORKSPACE"
+          test "$(./result/bin/app)" = "hello from app"
+          nix flake check -L --override-input blood-nix "path:$GITHUB_WORKSPACE"
+

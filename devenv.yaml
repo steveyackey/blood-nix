@@ -1,0 +1,10 @@
+# devenv inputs. nixpkgs is pinned to the same revision as the sibling
+# Blood projects (bloodtest, scoot), so shells agree on every library.
+#
+# Shallow `git+https` rather than `github:` so this also works where only
+# git-protocol reads of GitHub are allowed. It fetches one commit either way.
+inputs:
+  nixpkgs:
+    url: git+https://github.com/NixOS/nixpkgs?rev=78cc855faf4382e44b781c23bf9f456b924ef0e2&shallow=1
+  devenv:
+    url: git+https://github.com/cachix/devenv?ref=main&shallow=1

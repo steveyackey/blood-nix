@@ -1,0 +1,302 @@
+# blood-nix
+
+The Nix flake for [Blood](https://github.com/anomalyco/blood) (`anomalyco/blood`):
+the compiler, reproducible builds and tests for Blood projects, dev shells,
+editor support, the version-matched agent skill, and checks that keep all of
+it honest.
+
+> [!WARNING]
+> **Blood is early pre-alpha.** Upstream says it will change a lot, with no
+> backward compatibility before 1.0. The ownership checker has known gaps, and
+> the cryptography/TLS libraries are unaudited. Do not use them in production.
+
+## Quick start
+
+```sh
+nix run github:steveyackey/blood-nix -- --version   # run the compiler
+nix profile install github:steveyackey/blood-nix     # install `blood`
+```
+
+New project from the template:
+
+```sh
+nix flake init -t github:steveyackey/blood-nix
+nix develop          # blood, clang, wasm tools, agent skill
+blood test
+nix build && nix run
+```
+
+Supported hosts: `aarch64-darwin`, `aarch64-linux`, `x86_64-linux`. Blood is
+prebuilt by upstream for those hosts; Intel macOS and Windows are not
+supported here. WebAssembly targets (`wasm32-unknown-unknown`,
+`wasm32-wasip1`) are built with the nixpkgs Clang + `wasm-ld` in the dev shell
+and `mkBloodPackage { target = ...; }`.
+
+## Outputs
+
+| Output | What it is |
+| --- | --- |
+| `packages.<system>.blood` (default) | The Blood 0.0.25 compiler, `blood-dev`, `std-store`, `share/skill`, `share/migrations`, licenses. Release archive pinned by SHA-256 in `nix/blood-release.json`. |
+| `packages.<system>.blood-skill` | The archive's agent skill, verbatim, at `$out/share/skills/blood/blood` (nixpkgs `installAgentSkills` layout; `passthru.skillDir` points there). |
+| `packages.<system>.blood-skill-nix` | Same skill with the upstream `## Install` section replaced by Nix instructions (default everywhere below). |
+| `packages.<system>.blood-skill-install` | Idempotent linker: `blood-skill-install [--root DIR] [--copy]` writes `.claude/skills/blood` and `.agents/skills/blood`. |
+| `packages.<system>.blood-{grammar,nvim,grammar-plugin}`, `neovim-blood`, `zed-blood-extension` | Editor support: tree-sitter parser, Neovim plugin, self-contained Neovim, Zed dev extension. |
+| `apps.<system>.{default,update,neovim}` | `nix run .# -- ...`, `nix run .#update -- ...`, `nix run .#neovim -- file.blood`. |
+| `overlays.default` | Adds `blood` to a nixpkgs instance (`nixpkgs.overlays = [ blood-nix.overlays.default ]`). Tested with the pinned nixpkgs only. |
+| `lib.<system>.{mkBloodPackage,mkBloodTest,mkShell}` | Reproducible builders for Blood projects; see below. |
+| `devShells.<system>.default` | Compiler, `clang-unwrapped`, `lld`, Git, CA certs, `nixd`, `nixfmt`, `wasmtime`, `wabt`, `binaryen`; sets `BLOOD_CC`, `BLOOD_WASM_LD`, `BLOOD_TOOLCHAIN=local`, `BLOOD_GIT`; includes `blood-wasm`; installs the agent skill (`installSkill = true`). |
+| `devShells.<system>.ci` | Minimal shell (no wasm packages, no skill install). |
+| `checks.<system>` | `blood-version`, `hello`, `tests`, `deps-offline`, `wasm`, `skill`, `skill-guide-std`, `format`. |
+| `formatter.<system>` | `nixfmt` (run `nix fmt -- <files>` or `nix fmt -- --check <files>`). |
+| `templates.default` | Blood app template with a flake, program, test, `AGENTS.md`/`CLAUDE.md` and skill ignore rules. |
+
+## Building Blood projects
+
+The template's `flake.nix` uses `blood-nix.lib`:
+
+```nix
+{
+  inputs = {
+    blood-nix.url = "github:steveyackey/blood-nix";
+    nixpkgs.follows = "blood-nix/nixpkgs";
+  };
+
+  outputs = { self, blood-nix, nixpkgs }:
+    let system = "aarch64-darwin"; # or forEach over the three systems
+    in {
+      packages.${system}.default = blood-nix.lib.${system}.mkBloodPackage {
+        pname = "app";
+        version = "0.1.0";
+        src = ./.;
+        entry = "app.main";
+        # pkgCacheHash = "sha256-…"; # only with package.lock dependencies
+      };
+
+      checks.${system}.default = blood-nix.lib.${system}.mkBloodTest {
+        pname = "app";
+        src = ./.;
+      };
+
+      devShells.${system}.default = blood-nix.lib.${system}.mkShell { };
+    };
+}
+```
+
+`mkBloodPackage` args: `pname`, `version` (`"0.1.0"`), `src`, `entry`
+(`"<pname>.main"`), `programs` (list of `{ name; entry; mode?; }`, for several
+outputs or wasm), `pkgCacheHash`, `doCheck` (default `true`: `blood check`,
+`blood lint` in build and `blood test` in check), `doLint`, `target`
+(`"wasm32-wasip1"` etc.), `clang`, `lld`, `extraNativeBuildInputs`,
+`extraBuildInputs`, `extraEnv`, `meta`.
+
+`mkBloodTest` args: `pname`, `version`, `src`, `pkgCacheHash`, `target`,
+`clang`, `lld`, `testFlags`, `extra*`, `meta`.
+
+`mkShell` args: `packages`, `wasm` (default `true`), `installSkill` (default
+`false`; set `true` to link the skill on shell entry), `clang`, `lld`,
+`extraEnv`, `shellHook`. On Linux `BLOOD_CC` defaults to the slim native driver
+(`blood.passthru.cc`) so native links find crt/gcc; `blood-wasm` switches to
+full clang + `wasm-ld` for wasm builds.
+
+Every build is hermetic: caches live under `$TMPDIR`, `BLOOD_OFFLINE=1` forbids
+network/toolchain downloads, and `BLOOD_CC` points at `clang-unwrapped` (or
+Linux's slim `blood.passthru.cc` for native). Literal `src` paths are cleaned
+with `lib.cleanSource`, so `nix build` then `nix flake check` with `src = ./.`
+does not trip on the `result` symlink.
+
+### Dependencies (`package.lock`)
+
+`blood` never fetches dependencies during check/test/build. With a lock file,
+provide a fixed-output package cache hash:
+
+```nix
+mkBloodPackage {
+  pname = "app";
+  src = ./.;
+  pkgCacheHash = pkgs.lib.fakeHash; # build once, copy the hash Nix reports
+}
+```
+
+The FOD runs `blood pkg fetch` with `git` + CA certs against `package.blood` and
+`package.lock`, removes the nondeterministic `git/` mirror and host-derived
+`ffi-symbols/`, and keeps the package trees plus `.ws-*`/`.tag-*`/`.git-*`
+receipts. Builds copy that cache to `$TMPDIR/blood-pkgs` and run offline.
+`tests/fixtures/deps` is a working example: it depends on the `csv` package via
+`.Git { url = "https://github.com/anomalyco/blood.git", rev = "427981f4…", path = "pkg/csv" }`
+(a fixed commit, not the compiler's release tag), so the fixture lock and
+`pkgCacheHash` stay valid across Blood releases and never block the auto-updater.
+
+## Dev shell, editors and the agent skill
+
+```sh
+nix develop
+blood guide            # pointer for humans and agents
+blood guide std        # typed stdlib cheat sheet
+blood test             # inner loop
+blood lsp              # language server over stdio
+blood-wasm build --target wasm32-wasip1 -o app.wasm && wasmtime app.wasm
+nix run .#neovim -- main.blood
+```
+
+With `installSkill = true` (our default dev shell and the template set it;
+`mkShell` leaves it opt-in), shell entry links the version-matched skill (the
+archive's `share/skill`: a pointer to `blood guide` plus offline references
+and examples) into the project at `.claude/skills/blood` and
+`.agents/skills/blood`. Claude Code reads `.claude/skills`, Codex reads
+`.agents/skills`, and opencode reads both. The installer only acts inside a
+git root or a directory with `package.blood`, compares `readlink` so a second
+entry is a no-op, replaces only absent/broken/managed Nix links or
+`.blood-skill-managed` copies, and never overwrites hand-written skill
+directories or symlinks pointing elsewhere. Set `BLOOD_SKILL_INSTALL=0` (or
+`CI=1`) to skip, or run `blood-skill-install [--root DIR] [--copy]`.
+
+The skill packages use the nixpkgs 2026 `installAgentSkills` layout,
+`$out/share/skills/blood/blood`, with `passthru.skillDir` pointing at it. That
+is the best practice for distribution: `environment.pathsToLink =
+[ "/share/skills" ]` and home-manager's per-agent `skills` options can consume
+it, while our installer remains a convenience (not a global mutation) for
+project onboarding. The template ignores the link paths in `.gitignore` and
+ships the three-line `AGENTS.md` pointer that `blood new` writes, with
+`CLAUDE.md` importing it.
+
+To make the skill global, use home-manager with the canonical path (or the
+path-backed `skills = "${pkg}/share/skills/blood";` form):
+
+```nix
+programs.claude-code.skills.blood = "${inputs.blood-nix.packages.${system}.blood-skill-nix}/share/skills/blood/blood";
+programs.codex.skills.blood = "${inputs.blood-nix.packages.${system}.blood-skill-nix}/share/skills/blood/blood";
+programs.opencode.skills.blood = "${inputs.blood-nix.packages.${system}.blood-skill-nix}/share/skills/blood/blood";
+```
+
+or `ln -sfn "$(nix build --print-out-paths .#blood-skill-nix)/share/skills/blood/blood" ~/.claude/skills/blood`.
+
+> Claude Code gives personal skills precedence over project skills. If you
+> still have the old installer-owned `~/.claude/skills/blood` (v0.0.20), remove
+> or replace it, or the project-level v0.0.25 skill will be shadowed.
+
+Blood 0.0.26+ adds a generated `references/packages.md` catalogue and stages
+`share/guide` cards. `blood.nix`/`skill.nix` copy the archive wholesale and
+symlink `share/guide` when present; `nix flake check` conditionally verifies
+`references/packages.md` and every `share/guide` card once the pinned archive
+ships them. The `skill-guide-std` check extracts the generated
+`<!-- BEGIN GENERATED: guide-std -->` block from `SKILL.md` and diffs it
+against `blood guide std` from the pinned compiler, so skill/guide drift is
+caught on upgrades.
+
+### Editor details
+
+- `blood-grammar` is `anomalyco/tree-sitter-blood` built with
+  `tree-sitter.buildGrammar`; `blood-nvim` is `editors/nvim` (vendored from
+  `anomalyco/blood` `340ffbaa0d4cc0004f39947a60f9970395720d49`, MIT);
+  `neovim-blood` wraps Neovim 0.11+ with highlighting, folds, `blood lsp`, and
+  `blood` on `PATH`. `nix run .#neovim -- file.blood` or put
+  `packages.<system>.neovim-blood` in `environment.systemPackages`.
+- `zed-blood-extension` exposes the dev extension at
+  `$out/share/zed/extensions/blood`; install it in Zed with
+  `zed: install dev extension`.
+- `nix/nvim-init.lua` is the LSP/fold setup from upstream's Neovim README.
+
+## Checks and CI
+
+```sh
+nix flake check -L                         # current system, builds all checks
+nix flake check --all-systems --no-build -L  # evaluate every output on all systems
+nix fmt -- --check <files>                 # formatting
+```
+
+`nix flake check` only builds `checks.*` and evaluates packages/devShells, so
+CI also runs `nix build .#packages.<system>.default` and tests the template
+from a fresh directory with a local input override.
+
+`.github/workflows/ci.yml` runs on `aarch64-darwin`, `x86_64-linux`, and
+`aarch64-linux`. Linux jobs use Ubuntu 22.04 (and `ubuntu-22.04-arm`) because
+Blood's Linux wrapper needs unprivileged user namespaces, which Ubuntu 24.04
+restricts by default.
+
+## Updating Blood
+
+```sh
+nix run .#update -- --check      # exit 0 if pinned release is current, 1 if not
+nix run .#update                 # follow latest GitHub release
+nix run .#update -- 0.0.25       # pin an explicit version (accepts v0.0.25)
+```
+
+`scripts/update-blood.py` (packaged as `apps.update`, also on PATH in the dev
+shell) fetches the release's `SHA256SUMS.txt`, rejects malformed or duplicate
+entries, cross-checks each archive against the GitHub release API's own
+`digest` when present (authenticated with `GH_TOKEN`/`GITHUB_TOKEN` when set),
+converts hashes to SRI under `assets.<system>.hash`, and atomically rewrites
+`nix/blood-release.json` (temp file + rename, `fsync`). Nothing else is
+edited; review the JSON diff, then run `nix flake check -L`. The updater never
+touches `flake.lock` (only nixpkgs is locked) and does not need to download
+the ~400 MB archives. The auto-update workflow runs `nix flake check -L` on
+the new pin before pushing, so Nix's own fetch hash check is the final gate.
+
+New releases are roughly daily while Blood is pre-alpha, so the repo also
+updates itself on GitHub: `.github/workflows/update.yml` polls the latest
+release every 15 minutes (GitHub Actions' minimum schedule is 5 minutes, and
+scheduled runs can be delayed or paused on inactive repos), runs
+`nix run .#update`, then `nix flake check -L` on the new version — compiler,
+skill/catalogue/guide checks and fixtures — before committing
+`nix/blood-release.json` to `main`. A broken upstream release therefore fails
+the update workflow loudly instead of landing silently. Use
+`workflow_dispatch` to trigger it by hand, or run `nix run .#update` locally.
+(There is no cross-repository GitHub release event, so polling is the
+GitHub-native mechanism; if branch protection blocks direct pushes, switch
+the last step to a `gh pr create`/auto-merge.)
+
+## Binary cache (Cachix)
+
+The cache is ready to turn on; nothing is required until it exists.
+
+1. Create the Cachix cache (suggested name `blood-nix`; any name works):
+   `cachix create blood-nix`.
+2. In GitHub: add repository **variable** `CACHIX_CACHE_NAME=blood-nix` and
+   **secret** `CACHIX_AUTH_TOKEN` (a Cachix auth token with write access). The
+   CI workflow probes `https://$CACHIX_CACHE_NAME.cachix.org/nix-cache-info`
+   and skips all Cachix steps until the variable is set and the cache is live;
+   fork PRs run read-only because no token is exposed.
+3. After the first CI push, uncomment `nixConfig` in `flake.nix` and replace
+   the placeholder public key with the real one from `cachix cache info` /
+   the Cachix dashboard. Flake `nixConfig` is only honored when the flake is
+   trusted (`--accept-flake-config` or `trusted-users`), so keep user
+   instructions in `README.md` current.
+4. Users add the substituter themselves:
+
+   ```sh
+   cachix use blood-nix
+   # or in ~/.config/nix/nix.conf:
+   # substituters = https://blood-nix.cachix.org https://cache.nixos.org
+   # trusted-public-keys = blood-nix.cachix.org-1:<public-key> cache.nixos.org-1:...
+   ```
+
+CI pushes `blood`, skills, checks, editor packages, and the template's
+closures on pushes to `main`/tags; pull requests are read-only substitutes
+(the workflow disables pushing on `pull_request`), and user projects still
+build locally (the cache does not hold arbitrary project builds).
+
+## Not provided
+
+- Building the Blood compiler from source (upstream ships prebuilt archives
+  for the three hosts).
+- Windows and Intel macOS packages.
+- NixOS/home-manager modules beyond the skill `programs.*.skills.blood`
+  examples above; wiring `packages.<system>.blood` into
+  `environment.systemPackages` is one line.
+- `bloodtest` (separate flake: `github:steveyackey/bloodtest`).
+
+## Files
+
+`nix/blood-release.json` pins the compiler version and archive hashes;
+`nix/blood.nix` packages the archive; `nix/skill.nix` builds the skill packages
+and installer; `nix/lib.nix` holds `mkBloodPackage`/`mkBloodTest`/`mkShell`;
+`nix/editors.nix` builds editor packages from vendored MIT sources in
+`editors/`; `nix/checks.nix` defines flake checks; `nix/update.nix` +
+`scripts/update-blood.py` update the pin; `templates/default/` is the project
+template; `tests/fixtures/` feeds the checks; `.github/workflows/ci.yml` and
+`.github/workflows/update.yml` run CI and the auto-updater. `devenv.nix`/`devenv.yaml` are
+kept as an alternative devenv.sh shell for working on this repository.
+
+## License
+
+MIT (Blood and the vendored editor files are MIT, Copyright (c) 2026 Anomaly).

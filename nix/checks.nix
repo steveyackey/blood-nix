@@ -1,0 +1,169 @@
+# `nix flake check -L` entries for one system. Everything here runs offline
+# in Nix builds except fixed-output package fetches (deps-offline).
+{
+  pkgs,
+  blood,
+  bloodLib,
+}:
+let
+  inherit (pkgs) lib;
+
+  hello = bloodLib.mkBloodPackage {
+    pname = "hello";
+    version = "0.1.0";
+    src = ../tests/fixtures/hello;
+  };
+
+  # The library fixture: no entry, just tests run by `blood test`.
+  testSuite = bloodLib.mkBloodTest {
+    pname = "tests";
+    version = "0.1.0";
+    src = ../tests/fixtures/tests;
+  };
+
+  # One dependency (`csv`) fetched by the fixed-output FOD, then built offline.
+  helloDeps = bloodLib.mkBloodPackage {
+    pname = "hello";
+    version = "0.1.0";
+    src = ../tests/fixtures/deps;
+    pkgCacheHash = "sha256-m1LgSmmTY0DGf4MX3KL42Z17Dwv5Sx526+9rD2Jbjh8=";
+    programs = [
+      {
+        name = "hello";
+        entry = "hello.main";
+      }
+    ];
+  };
+
+  helloWasm = bloodLib.mkBloodPackage {
+    pname = "hello-wasm";
+    version = "0.1.0";
+    src = ../tests/fixtures/hello;
+    target = "wasm32-wasip1";
+    programs = [
+      {
+        name = "hello.wasm";
+        entry = "hello.main";
+      }
+    ];
+  };
+
+  toolchain = blood.passthru.toolchain or blood;
+  skill = blood.passthru.skill;
+  skillUpstream = blood.passthru.skillUpstream;
+  skillDir = "${skill}/share/skills/blood/blood";
+  skillDirUpstream = "${skillUpstream}/share/skills/blood/blood";
+in
+{
+  blood-version = pkgs.runCommand "blood-check-version" { } ''
+    v=$(${lib.getExe blood} --version)
+    case "$v" in
+      "blood ${blood.version}"*) ;;
+      *) echo "unexpected version: $v" >&2; exit 1 ;;
+    esac
+    touch $out
+  '';
+
+  hello = pkgs.runCommand "blood-check-hello" { } ''
+    got=$(${hello}/bin/hello)
+    if [ "$got" != "hello from hello" ]; then
+      echo "unexpected hello output: $got" >&2
+      exit 1
+    fi
+    touch $out
+  '';
+
+  # mkBloodTest itself: building it runs `blood test` in checkPhase.
+  tests = testSuite;
+
+  deps-offline = pkgs.runCommand "blood-check-deps-offline" { } ''
+    got=$(${helloDeps}/bin/hello)
+    if [ "$got" != "hello from hello" ]; then
+      echo "unexpected deps hello output: $got" >&2
+      exit 1
+    fi
+    touch $out
+  '';
+
+  wasm =
+    pkgs.runCommand "blood-check-wasm"
+      {
+        nativeBuildInputs = [ pkgs.wasmtime ];
+      }
+      ''
+        export HOME=$TMPDIR
+        export XDG_CACHE_HOME=$TMPDIR/cache
+        mkdir -p "$HOME" "$XDG_CACHE_HOME"
+        got=$(wasmtime ${helloWasm}/bin/hello.wasm)
+        if [ "$got" != "hello from hello" ]; then
+          echo "unexpected wasm output: $got" >&2
+          exit 1
+        fi
+        touch $out
+      '';
+
+  # The shipped skill is the exact archive skill for this compiler version.
+  skill = pkgs.runCommand "blood-check-skill" { } ''
+    test "$(cat ${skillDir}/.version)" = "${blood.version}"
+    grep -Fxq 'name: blood' ${skillDir}/SKILL.md
+    grep -Fq '## Install (Nix)' ${skillDir}/SKILL.md
+    test -s ${blood.passthru.skill}/share/skills/blood/blood/SKILL.md
+    for f in SKILL.md std.sig pkg.sig .version \
+             references/language.md references/errors.md references/traps.md \
+             examples/hello.blood; do
+      test -s "${skillDir}/$f"
+    done
+    if [ -f ${skillDir}/references/packages.md ]; then
+      test -s ${skillDir}/references/packages.md
+      grep -Fq 'blood pkg add' ${skillDir}/references/packages.md
+      grep -Fq 'references/packages.md' ${skillDir}/SKILL.md
+    fi
+    diff -r ${skillDirUpstream} ${toolchain}/libexec/blood/share/skill
+    touch $out
+  '';
+
+  # The skill's generated `blood guide std` block matches this compiler.
+  skill-guide-std =
+    pkgs.runCommand "blood-check-skill-guide-std"
+      {
+        nativeBuildInputs = [
+          blood
+          pkgs.coreutils
+          pkgs.gnugrep
+          pkgs.gnused
+          pkgs.diffutils
+          pkgs.gawk
+        ];
+      }
+      ''
+        export HOME=$TMPDIR BLOOD_TOOLCHAIN=local
+        blood guide std > $TMPDIR/guide-std.txt
+        awk '/<!-- BEGIN GENERATED: guide-std -->/{f=1;next}
+             /<!-- END GENERATED: guide-std -->/{f=0} f' \
+          ${skillDir}/SKILL.md | sed '1d;$d' > $TMPDIR/block.txt
+        diff -u $TMPDIR/block.txt $TMPDIR/guide-std.txt
+        # 0.0.26+ stages standalone guide cards in share/guide; check them when present.
+        guide=${toolchain}/libexec/blood/share/guide
+        if [ -d "$guide" ]; then
+          blood guide list >/dev/null
+          test -s "$guide/topics.tsv"
+          while IFS=$'\t' read -r id _max _title _summary; do
+            case "$id" in "" | \#*) continue ;; esac
+            test -s "$guide/$id.md"
+            blood guide "$id" >/dev/null
+          done < "$guide/topics.tsv"
+        fi
+        touch $out
+      '';
+
+  format =
+    pkgs.runCommand "blood-check-format"
+      {
+        nativeBuildInputs = [ pkgs.nixfmt ];
+      }
+      ''
+        mapfile -t files < <(find ${../.} -type f -name '*.nix' -not -path '*/.*/*' | sort)
+        nixfmt --check "''${files[@]}"
+        touch $out
+      '';
+}

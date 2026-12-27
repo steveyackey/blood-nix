@@ -1,0 +1,6 @@
+/app
+/result
+/result-*
+/.direnv/
+/.claude/skills/blood
+/.agents/skills/blood

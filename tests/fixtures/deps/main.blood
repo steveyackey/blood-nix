@@ -1,0 +1,23 @@
+namespace hello
+
+pub fn greet() -> str {
+    "hello from hello\n"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(greet())?
+}
+
+test "greets" {
+    assert greet() == "hello from hello\n"
+}
+
+test "std bytes" {
+    let b = std.bytes.of_str("hi")
+    assert b.len() == 2
+}
+
+test "csv rows" {
+    let stats = csv.scan_all(std.bytes.of_str("a,b\n1,2\n").view_of(), csv.Options.rfc4180(), mut csv.NoopSink {}) ?? csv.ScanStats { rows: 0, fields: 0, line: 0 }
+    assert stats.rows == 2
+}

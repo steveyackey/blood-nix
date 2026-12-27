@@ -1,0 +1,65 @@
+# Auto-update Blood as soon as a new GitHub release appears.
+#
+# GitHub has no cross-repository release event, so this polls the latest
+# release tag. Scheduled workflows run at the earliest every 5 minutes; 15
+# minutes keeps API traffic low while still picking releases up quickly.
+# It verifies the new release with `nix flake check -L` (compiler, skill,
+# guide/package-catalog checks, fixtures) before committing, so an upstream
+# layout change that breaks the skill or checks never lands silently.
+name: update-blood
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-blood
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: true
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Update nix/blood-release.json if a new Blood release is out
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if nix run .#update -- --check; then
+            echo "up_to_date=true" >> "$GITHUB_OUTPUT"
+          else
+            nix run .#update
+            version=$(python3 -c 'import json; print(json.load(open("nix/blood-release.json"))["version"])')
+            echo "up_to_date=false" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A release may change the skill layout, the generated packages catalog
+      # or share/guide cards. Check everything before pushing the bump.
+      - name: Verify the new release
+        if: steps.check.outputs.up_to_date == 'false'
+        run: nix flake check -L
+
+      - name: Commit and push
+        if: steps.check.outputs.up_to_date == 'false'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add nix/blood-release.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "chore: update Blood to v$VERSION"
+          git push origin HEAD:main

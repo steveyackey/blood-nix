@@ -1,0 +1,14 @@
+namespace tests
+
+pub fn add(a: u64, b: u64) -> u64 {
+    a + b
+}
+
+test "adds" {
+    assert add(2, 3) == 5
+}
+
+test "bytes" {
+    let b = std.bytes.of_str("hi")
+    assert b.len() == 2
+}
