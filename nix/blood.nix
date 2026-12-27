@@ -82,6 +82,7 @@ let
       if [ -d $out/libexec/blood/share/guide ]; then
         ln -s $out/libexec/blood/share/guide $out/share/blood/guide
       fi
+      ln -s $out/libexec/blood/share/migrations $out/share/blood/migrations
     '';
     passthru = {
       skill = skill.blood-skill-nix;
@@ -293,5 +294,6 @@ else
       if [ -d ${toolchain}/libexec/blood/share/guide ]; then
         ln -s ${toolchain}/libexec/blood/share/guide $out/share/blood/guide
       fi
+      ln -s ${toolchain}/libexec/blood/share/migrations $out/share/blood/migrations
       ln -s ${toolchain}/share/doc/blood/* $out/share/doc/blood/
     ''

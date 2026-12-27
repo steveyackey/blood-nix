@@ -10,6 +10,10 @@ blood-wasm build --target wasm32-wasip1 -o app.wasm   # wasm (works on Linux too
 nix build            # reproducible release build -> ./result/bin/app
 nix run              # build and run from Nix
 nix flake check -L   # build + test in the Nix sandbox
+
+# After `nix flake update` brings a newer Blood compiler:
+blood-upgrade --dry-run   # preview pkg update / rewrite / lint --fix
+blood-upgrade             # run Blood's changelog Upgrade steps, then blood check
 ```
 
 `blood guide` prints the language guide; `AGENTS.md` points coding agents there.

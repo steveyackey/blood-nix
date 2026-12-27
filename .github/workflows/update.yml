@@ -3,9 +3,15 @@
 # GitHub has no cross-repository release event, so this polls the latest
 # release tag. Scheduled workflows run at the earliest every 5 minutes; 15
 # minutes keeps API traffic low while still picking releases up quickly.
-# It verifies the new release with `nix flake check -L` (compiler, skill,
-# guide/package-catalog checks, fixtures) before committing, so an upstream
-# layout change that breaks the skill or checks never lands silently.
+#
+# On a new release it:
+#   1. updates nix/blood-release.json (`nix run .#update`),
+#   2. runs Blood's own changelog Upgrade scripts (`blood-upgrade`:
+#      `blood pkg update`, `blood rewrite --to NEW --from OLD --apply`,
+#      `blood lint --fix`) on templates/default and tests/fixtures/*,
+#   3. verifies with the template smoke test and `nix flake check -L`
+#      (compiler, skill, guide/package-catalog checks, fixtures),
+#   4. commits everything to main.
 name: update-blood
 
 on:
@@ -37,29 +43,57 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          old=$(python3 -c 'import json; print(json.load(open("nix/blood-release.json"))["version"])')
+          echo "old_version=$old" >> "$GITHUB_OUTPUT"
           if nix run .#update -- --check; then
             echo "up_to_date=true" >> "$GITHUB_OUTPUT"
           else
             nix run .#update
-            version=$(python3 -c 'import json; print(json.load(open("nix/blood-release.json"))["version"])')
+            new=$(python3 -c 'import json; print(json.load(open("nix/blood-release.json"))["version"])')
             echo "up_to_date=false" >> "$GITHUB_OUTPUT"
-            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "new_version=$new" >> "$GITHUB_OUTPUT"
           fi
+
+      # Run the same steps Blood's changelog / UPGRADE.md gives for upgrading
+      # projects, with the new compiler, against our template and fixtures.
+      - name: Run Blood's upgrade scripts on template and fixtures
+        if: steps.check.outputs.up_to_date == 'false'
+        env:
+          OLD: ${{ steps.check.outputs.old_version }}
+          NEW: ${{ steps.check.outputs.new_version }}
+        run: |
+          upgrade=$(nix build --no-link --print-out-paths .#blood-upgrade)/bin/blood-upgrade
+          for dir in templates/default tests/fixtures/hello tests/fixtures/tests tests/fixtures/deps; do
+            echo "::group::blood-upgrade $dir"
+            (cd "$dir" && "$upgrade" --from "$OLD" --to "$NEW" --allow-dirty --skip-verify --no-state)
+            echo "::endgroup::"
+          done
+
+      - name: Smoke-test the template with the new compiler
+        if: steps.check.outputs.up_to_date == 'false'
+        run: |
+          tmp=$(mktemp -d)
+          cp -a templates/default/. "$tmp/"
+          cd "$tmp"
+          nix flake lock --override-input blood-nix "path:$GITHUB_WORKSPACE"
+          nix build --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file
+          test "$(./result/bin/app)" = "hello from app"
+          nix flake check -L --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file
 
       # A release may change the skill layout, the generated packages catalog
       # or share/guide cards. Check everything before pushing the bump.
       - name: Verify the new release
         if: steps.check.outputs.up_to_date == 'false'
-        run: nix flake check -L
+        run: nix flake check -L --no-update-lock-file
 
       - name: Commit and push
         if: steps.check.outputs.up_to_date == 'false'
         env:
-          VERSION: ${{ steps.check.outputs.version }}
+          VERSION: ${{ steps.check.outputs.new_version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add nix/blood-release.json
+          git add -A
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "chore: update Blood to v$VERSION"
           git push origin HEAD:main

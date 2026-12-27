@@ -40,8 +40,9 @@ and `mkBloodPackage { target = ...; }`.
 | `packages.<system>.blood-skill` | The archive's agent skill, verbatim, at `$out/share/skills/blood/blood` (nixpkgs `installAgentSkills` layout; `passthru.skillDir` points there). |
 | `packages.<system>.blood-skill-nix` | Same skill with the upstream `## Install` section replaced by Nix instructions (default everywhere below). |
 | `packages.<system>.blood-skill-install` | Idempotent linker: `blood-skill-install [--root DIR] [--copy]` writes `.claude/skills/blood` and `.agents/skills/blood`. |
+| `packages.<system>.blood-upgrade` | `blood-upgrade`: runs Blood's changelog Upgrade steps (`blood pkg update`, `blood rewrite --to … --from …`, `blood lint --fix`, `blood check`) in the current project. Included in every `mkShell`. |
 | `packages.<system>.blood-{grammar,nvim,grammar-plugin}`, `neovim-blood`, `zed-blood-extension` | Editor support: tree-sitter parser, Neovim plugin, self-contained Neovim, Zed dev extension. |
-| `apps.<system>.{default,update,neovim}` | `nix run .# -- ...`, `nix run .#update -- ...`, `nix run .#neovim -- file.blood`. |
+| `apps.<system>.{default,update,upgrade,neovim}` | `nix run .# -- ...`, `nix run .#update -- ...`, `nix run .#upgrade -- ...`, `nix run .#neovim -- file.blood`. |
 | `overlays.default` | Adds `blood` to a nixpkgs instance (`nixpkgs.overlays = [ blood-nix.overlays.default ]`). Tested with the pinned nixpkgs only. |
 | `lib.<system>.{mkBloodPackage,mkBloodTest,mkShell}` | Reproducible builders for Blood projects; see below. |
 | `devShells.<system>.default` | Compiler, `clang-unwrapped`, `lld`, Git, CA certs, `nixd`, `nixfmt`, `wasmtime`, `wabt`, `binaryen`; sets `BLOOD_CC`, `BLOOD_WASM_LD`, `BLOOD_TOOLCHAIN=local`, `BLOOD_GIT`; includes `blood-wasm`; installs the agent skill (`installSkill = true`). |
@@ -103,6 +104,42 @@ network/toolchain downloads, and `BLOOD_CC` points at `clang-unwrapped` (or
 Linux's slim `blood.passthru.cc` for native). Literal `src` paths are cleaned
 with `lib.cleanSource`, so `nix build` then `nix flake check` with `src = ./.`
 does not trip on the `result` symlink.
+
+## Upgrading a project when the flake updates
+
+Blood's changelog / [Upgrading guide](https://github.com/anomalyco/blood/blob/dev/docs/guide/upgrading.md)
+gives the steps for a new compiler version: update dependencies first, then
+run the bundled rewrite rules, then the lint fixes and checks:
+
+```sh
+export BLOOD_TOOLCHAIN=local
+blood pkg update
+blood rewrite --to X.Y.Z --from A.B.C          # preview
+blood rewrite --to X.Y.Z --from A.B.C --apply
+blood lint --fix
+blood check && blood test && blood lint
+```
+
+`blood-upgrade` (in every `mkShell`, also `nix run .#upgrade --`) runs those
+steps for the Blood version in your flake, using the compiler on `PATH`:
+
+```sh
+nix flake update        # newer blood-nix -> newer Blood
+nix develop
+blood-upgrade --dry-run # preview pkg update, rewrite plan and lint fixes
+blood-upgrade           # apply migrations, lint --fix, verify with blood check
+```
+
+It prints the release's `share/migrations/UPGRADE.md` and `api-diff.txt` paths
+when present. `--from X.Y.Z` overrides version detection; otherwise it infers
+the previous version from `.blood-nix-version` (written after a successful
+run), the previous `flake.lock` in git `HEAD` (looking up
+`nix/blood-release.json` at that blood-nix revision), a `toolchain:`
+pin, or the `refs/tags/vX.Y.Z` in `package.lock`. It refuses to apply changes
+on a dirty git tree unless `--allow-dirty`, never downgrades migrations, and
+skips `blood test` (run it yourself; projects without tests exit 2). Options:
+`--dry-run`, `--from`, `--to`, `--allow-dirty`, `--skip-verify`,
+`--no-lint-fix`.
 
 ### Dependencies (`package.lock`)
 
@@ -236,10 +273,13 @@ New releases are roughly daily while Blood is pre-alpha, so the repo also
 updates itself on GitHub: `.github/workflows/update.yml` polls the latest
 release every 15 minutes (GitHub Actions' minimum schedule is 5 minutes, and
 scheduled runs can be delayed or paused on inactive repos), runs
-`nix run .#update`, then `nix flake check -L` on the new version — compiler,
+`nix run .#update`, then runs `blood-upgrade` with the new compiler on `templates/default` and
+the `tests/fixtures/*` packages (applying Blood's changelog migration scripts
+to them), and runs `nix flake check -L` on the new version — compiler,
 skill/catalogue/guide checks and fixtures — before committing
-`nix/blood-release.json` to `main`. A broken upstream release therefore fails
-the update workflow loudly instead of landing silently. Use
+`nix/blood-release.json` and any migrated template/fixture changes to `main`.
+A broken upstream release therefore fails the update workflow loudly instead
+of landing silently. Use
 `workflow_dispatch` to trigger it by hand, or run `nix run .#update` locally.
 (There is no cross-repository GitHub release event, so polling is the
 GitHub-native mechanism; if branch protection blocks direct pushes, switch
@@ -294,7 +334,8 @@ and installer; `nix/lib.nix` holds `mkBloodPackage`/`mkBloodTest`/`mkShell`;
 `editors/`; `nix/checks.nix` defines flake checks; `nix/update.nix` +
 `scripts/update-blood.py` update the pin; `templates/default/` is the project
 template; `tests/fixtures/` feeds the checks; `.github/workflows/ci.yml` and
-`.github/workflows/update.yml` run CI and the auto-updater. `devenv.nix`/`devenv.yaml` are
+`.github/workflows/update.yml` run CI and the auto-updater; `nix/upgrade.nix` +
+`scripts/upgrade-project.py` provide `blood-upgrade`. `devenv.nix`/`devenv.yaml` are
 kept as an alternative devenv.sh shell for working on this repository.
 
 ## License

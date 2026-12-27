@@ -15,6 +15,7 @@
   skill,
   skillUpstream,
   skillInstall,
+  upgrade,
 }:
 let
   inherit (pkgs)
@@ -366,6 +367,7 @@ let
         clang
         git
         cacert
+        upgrade
       ]
       ++ lib.optional (stdenv.hostPlatform.isLinux && (blood.passthru ? cc)) nativeClang
       ++ lib.optional wasm lld
@@ -392,6 +394,11 @@ in
     mkBloodTest
     mkShell
     ;
-  # The skill packages and installer are also available from the lib.
-  inherit skill skillUpstream skillInstall;
+  # The skill packages, installer and project upgrader are also available from the lib.
+  inherit
+    skill
+    skillUpstream
+    skillInstall
+    upgrade
+    ;
 }

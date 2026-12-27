@@ -22,6 +22,7 @@
           skill = blood.passthru.skill;
           skillUpstream = blood.passthru.skillUpstream;
           skillInstall = blood.passthru.skillInstall;
+          upgrade = pkgs.callPackage ./nix/upgrade.nix { inherit blood; };
         };
       editorsOf =
         pkgs:
@@ -38,9 +39,11 @@
         let
           blood = compiler pkgs;
           editors = editorsOf pkgs;
+          upgrade = pkgs.callPackage ./nix/upgrade.nix { inherit blood; };
         in
         {
           blood = blood;
+          blood-upgrade = upgrade;
           blood-skill = blood.passthru.skillUpstream;
           blood-skill-nix = blood.passthru.skill;
           blood-skill-install = blood.passthru.skillInstall;
@@ -71,6 +74,11 @@
             type = "app";
             program = lib.getExe (pkgs.callPackage ./nix/update.nix { });
             meta.description = "Update nix/blood-release.json to a Blood release";
+          };
+          upgrade = {
+            type = "app";
+            program = lib.getExe (pkgs.callPackage ./nix/upgrade.nix { inherit blood; });
+            meta.description = "Run Blood's documented upgrade steps in the current project";
           };
           neovim = {
             type = "app";
