@@ -31,7 +31,7 @@ writeShellApplication {
     done
 
     if [ "''${#files[@]}" -eq 0 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      mapfile -t files < <(git ls-files '*.nix')
+      mapfile -t files < <(git ls-files --cached --others --exclude-standard '*.nix')
     fi
     if [ "''${#files[@]}" -eq 0 ]; then
       mapfile -t files < <(

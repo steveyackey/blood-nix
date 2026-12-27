@@ -26,6 +26,25 @@ blood test
 nix build && nix run
 ```
 
+### Install globally or just the dev shell?
+
+Prefer the **project dev shell** (`nix develop`, optionally with direnv):
+Blood changes daily and has no backward compatibility before 1.0, so each
+project's `flake.lock` pins one compiler version, CI uses that same version,
+and updates are deliberate (`nix flake update`, then `blood-upgrade`). The
+auto-updating repo never changes an existing project's pin behind its back.
+
+A global install (`nix profile install github:steveyackey/blood-nix`) is
+optional convenience for scratch projects, `blood guide`, or `blood new`. It
+does not auto-update (you run `nix profile upgrade`), and mixing a global
+compiler with a project's pinned one causes confusing syntax or package-lock
+drift. If you want a global compiler on a NixOS/nix-darwin machine, pin the
+same blood-nix flake input in your system config rather than using `nix
+profile`; even then, project dev shells remain the source of truth. The
+version-independent `blood-scaffold` skill is the one thing that is best
+installed globally (see below). Never run the curl installer, `blood update`
+or `blood toolchain install` under Nix.
+
 Supported hosts: `aarch64-darwin`, `aarch64-linux`, `x86_64-linux`. Blood is
 prebuilt by upstream for those hosts; Intel macOS and Windows are not
 supported here. WebAssembly targets (`wasm32-unknown-unknown`,
@@ -40,6 +59,7 @@ and `mkBloodPackage { target = ...; }`.
 | `packages.<system>.blood-skill` | The archive's agent skill, verbatim, at `$out/share/skills/blood/blood` (nixpkgs `installAgentSkills` layout; `passthru.skillDir` points there). |
 | `packages.<system>.blood-skill-nix` | Same skill with the upstream `## Install` section replaced by Nix instructions (default everywhere below). |
 | `packages.<system>.blood-skill-install` | Idempotent linker: `blood-skill-install [--root DIR] [--copy]` writes `.claude/skills/blood` and `.agents/skills/blood`. |
+| `packages.<system>.blood-scaffold-skill` | Light, version-independent pointer skill (`skills/blood-scaffold`): tells agents to run `nix flake init -t github:steveyackey/blood-nix` and use the project dev shell. Install globally; distinct name `blood-scaffold` so it never collides with the compiler's `blood` skill. |
 | `packages.<system>.blood-upgrade` | `blood-upgrade`: runs Blood's changelog Upgrade steps (`blood pkg update`, `blood rewrite --to … --from …`, `blood lint --fix`, `blood check`) in the current project. Included in every `mkShell`. |
 | `packages.<system>.blood-{grammar,nvim,grammar-plugin}`, `neovim-blood`, `zed-blood-extension` | Editor support: tree-sitter parser, Neovim plugin, self-contained Neovim, Zed dev extension. |
 | `apps.<system>.{default,update,upgrade,neovim}` | `nix run .# -- ...`, `nix run .#update -- ...`, `nix run .#upgrade -- ...`, `nix run .#neovim -- file.blood`. |
@@ -206,6 +226,38 @@ programs.opencode.skills.blood = "${inputs.blood-nix.packages.${system}.blood-sk
 ```
 
 or `ln -sfn "$(nix build --print-out-paths .#blood-skill-nix)/share/skills/blood/blood" ~/.claude/skills/blood`.
+
+### Scaffolding skill (install globally)
+
+The compiler skill above is version-matched and project-scoped. Scaffolding
+happens *before* a project exists, so the flake also ships a tiny,
+version-independent skill, `blood-scaffold-skill` (source:
+`skills/blood-scaffold/SKILL.md`). It only points agents at
+`nix flake init -t github:steveyackey/blood-nix` (plus the local
+`path:`/`--override-input` variant), `nix develop`, `blood test`,
+`nix build`, and `blood-upgrade`. Once the project exists, its dev shell
+(`installSkill = true`) links the full `blood` skill for the pinned compiler.
+
+Keep its skill name `blood-scaffold` (not `blood`): it is a different skill
+with a different trigger, and a global `blood` would collide with — and in
+Claude Code shadow — the project's version-matched `blood` skill. Install it
+globally with the canonical path:
+
+```nix
+programs.claude-code.skills.blood-scaffold =
+  "${inputs.blood-nix.packages.${system}.blood-scaffold-skill}/share/skills/blood-scaffold/blood-scaffold";
+programs.codex.skills.blood-scaffold = # same path
+programs.opencode.skills.blood-scaffold = # same path
+```
+
+or symlink it once:
+
+```sh
+for d in ~/.claude/skills ~/.agents/skills; do
+  mkdir -p "$d"
+  ln -sfn "$(nix build --print-out-paths github:steveyackey/blood-nix#blood-scaffold-skill)/share/skills/blood-scaffold/blood-scaffold" "$d/blood-scaffold"
+done
+```
 
 > Claude Code gives personal skills precedence over project skills. If you
 > still have the old installer-owned `~/.claude/skills/blood` (v0.0.20), remove

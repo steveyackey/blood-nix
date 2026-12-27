@@ -102,6 +102,9 @@ in
         touch $out
       '';
 
+  # The light scaffolding skill: a pointer to `nix flake init -t`.
+  scaffold-skill = pkgs.callPackage ../nix/scaffold-skill.nix { };
+
   # The shipped skill is the exact archive skill for this compiler version.
   skill = pkgs.runCommand "blood-check-skill" { } ''
     test "$(cat ${skillDir}/.version)" = "${blood.version}"

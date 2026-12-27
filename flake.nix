@@ -47,6 +47,7 @@
           blood-skill = blood.passthru.skillUpstream;
           blood-skill-nix = blood.passthru.skill;
           blood-skill-install = blood.passthru.skillInstall;
+          blood-scaffold-skill = pkgs.callPackage ./nix/scaffold-skill.nix { };
           inherit (editors)
             blood-grammar
             blood-nvim
