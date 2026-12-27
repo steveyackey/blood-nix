@@ -97,3 +97,9 @@ jobs:
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "chore: update Blood to v$VERSION"
           git push origin HEAD:main
+          # Versioning scheme: blood-nix tags always match the packaged Blood
+          # release exactly (`v<blood version>`).
+          if ! git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            git tag -a "v$VERSION" -m "Blood v$VERSION"
+            git push origin "v$VERSION"
+          fi

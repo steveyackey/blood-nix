@@ -1,5 +1,7 @@
 {
-  description = "Blood language toolchain, reproducible builders, dev shells, editors, agent skill and checks";
+  # Single source of truth for the Blood version this flake packages is
+  # nix/blood-release.json. Keep flake git tags in lockstep: `v<release.version>`.
+  description = "Nix flake for Blood (version pinned in nix/blood-release.json, tags v<Blood version>): compiler, builders, dev shells, editors, agent skill, checks and auto-update";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/78cc855faf4382e44b781c23bf9f456b924ef0e2";
 
@@ -119,7 +121,14 @@
         }
       );
 
-      lib = forEach (pkgs: _: helpers pkgs);
+      lib = forEach (
+        pkgs: _:
+        (helpers pkgs)
+        // {
+          inherit release;
+          bloodVersion = release.version;
+        }
+      );
 
       checks = forEach (
         pkgs: _:

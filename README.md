@@ -26,6 +26,29 @@ blood test
 nix build && nix run
 ```
 
+### Versioning
+
+`blood-nix` versions track upstream Blood exactly: the single source of truth
+is `nix/blood-release.json` (`"version": "0.0.25"`), every `blood` package has
+`version = "0.0.25"`, `lib.<system>.bloodVersion` exposes it, and git tags are
+`v<blood version>` — currently `v0.0.25` (tag annotations name the Blood
+version too). The auto-update workflow creates and pushes `vX.Y.Z` when it bumps
+to a new Blood release. Flake-only fixes between Blood releases stay on `main`
+without moving the tag; the packaged Blood version never changes without the
+version string and tag changing with it.
+
+```sh
+nix eval github:steveyackey/blood-nix#blood.version      # "0.0.25"
+nix eval github:steveyackey/blood-nix#lib.aarch64-darwin.bloodVersion  # "0.0.25"
+nix run github:steveyackey/blood-nix -- --version        # blood 0.0.25 ...
+git ls-remote --tags https://github.com/steveyackey/blood-nix   # v0.0.25
+```
+
+Pin a project to an exact Blood release with
+`blood-nix.url = "github:steveyackey/blood-nix?ref=v0.0.25";` (the template
+uses `main` plus `flake.lock` so `nix flake update` can advance it); the
+template's `flake.lock` records the exact commit.
+
 ### Install globally or just the dev shell?
 
 Prefer the **project dev shell** (`nix develop`, optionally with direnv):
