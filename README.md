@@ -388,8 +388,8 @@ cache is live, and pushes `blood`, skills, checks, editor packages, and the
 template's closures on pushes to `main`/tags. Pull requests are read-only
 substitutes (the workflow disables pushing on `pull_request`). User projects
 still build locally; the cache does not hold arbitrary project builds. The
-scheduled `update-blood` workflow does not push to Cachix, so a new release is
-cached by the next CI run on `main`.
+scheduled `update-blood` workflow does not push to Cachix; it starts CI on
+`main`, which caches the new release.
 
 ## Not provided
 
