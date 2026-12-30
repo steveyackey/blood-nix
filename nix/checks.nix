@@ -27,7 +27,7 @@ let
     pname = "hello";
     version = "0.1.0";
     src = ../tests/fixtures/deps;
-    pkgCacheHash = "sha256-m1LgSmmTY0DGf4MX3KL42Z17Dwv5Sx526+9rD2Jbjh8=";
+    pkgCacheHash = "sha256-4Srdyp/DaQaRZogNJK6EEiImB6XtDfGL10dWs84w13g=";
     programs = [
       {
         name = "hello";
