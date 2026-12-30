@@ -9,9 +9,11 @@
 #   2. runs Blood's own changelog Upgrade scripts (`blood-upgrade`:
 #      `blood pkg update`, `blood rewrite --to NEW --from OLD --apply`,
 #      `blood lint --fix`) on templates/default and tests/fixtures/*,
-#   3. verifies with the template smoke test and `nix flake check -L`
+#   3. recomputes the package cache hash of tests/fixtures/deps, which can
+#      change with the compiler (scripts/refresh-fixture-hash.sh),
+#   4. verifies with the template smoke test and `nix flake check -L`
 #      (compiler, skill, guide/package-catalog checks, fixtures),
-#   4. commits everything to main.
+#   5. commits everything to main and starts ci.yml there.
 name: update-blood
 
 on:
@@ -21,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # to start ci.yml
 
 concurrency:
   group: update-blood
@@ -69,6 +72,12 @@ jobs:
             echo "::endgroup::"
           done
 
+      # The cache of fetched packages holds receipts whose format belongs to the
+      # compiler, so its hash can change although the packages do not.
+      - name: Refresh the fixture's package cache hash
+        if: steps.check.outputs.up_to_date == 'false'
+        run: scripts/refresh-fixture-hash.sh
+
       - name: Smoke-test the template with the new compiler
         if: steps.check.outputs.up_to_date == 'false'
         run: |
@@ -89,6 +98,7 @@ jobs:
       - name: Commit and push
         if: steps.check.outputs.up_to_date == 'false'
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.check.outputs.new_version }}
         run: |
           git config user.name "github-actions[bot]"
@@ -103,3 +113,6 @@ jobs:
             git tag -a "v$VERSION" -m "Blood v$VERSION"
             git push origin "v$VERSION"
           fi
+          # A push with this token starts no workflow. CI checks the new version
+          # on the other systems and fills the binary cache.
+          gh workflow run ci.yml --ref main || echo "::warning::CI did not start."
