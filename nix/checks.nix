@@ -22,6 +22,7 @@ let
   };
 
   # One dependency (`csv`) fetched by the fixed-output FOD, then built offline.
+  # scripts/refresh-fixture-hash.sh rewrites pkgCacheHash for a new Blood.
   helloDeps = bloodLib.mkBloodPackage {
     pname = "hello";
     version = "0.1.0";
@@ -76,14 +77,16 @@ in
   # mkBloodTest itself: building it runs `blood test` in checkPhase.
   tests = testSuite;
 
-  deps-offline = pkgs.runCommand "blood-check-deps-offline" { } ''
-    got=$(${helloDeps}/bin/hello)
-    if [ "$got" != "hello from hello" ]; then
-      echo "unexpected deps hello output: $got" >&2
-      exit 1
-    fi
-    touch $out
-  '';
+  deps-offline =
+    pkgs.runCommand "blood-check-deps-offline" { passthru = { inherit (helloDeps) pkgCache; }; }
+      ''
+        got=$(${helloDeps}/bin/hello)
+        if [ "$got" != "hello from hello" ]; then
+          echo "unexpected deps hello output: $got" >&2
+          exit 1
+        fi
+        touch $out
+      '';
 
   wasm =
     pkgs.runCommand "blood-check-wasm"

@@ -203,8 +203,12 @@ The FOD runs `blood pkg fetch` with `git` + CA certs against `package.blood` and
 receipts. Builds copy that cache to `$TMPDIR/blood-pkgs` and run offline.
 `tests/fixtures/deps` is a working example: it depends on the `csv` package via
 `.Git { url = "https://github.com/anomalyco/blood.git", rev = "427981f4…", path = "pkg/csv" }`
-(a fixed commit, not the compiler's release tag), so the fixture lock and
-`pkgCacheHash` stay valid across Blood releases and never block the auto-updater.
+(a fixed commit, not the compiler's release tag), so the fixture's lock file stays
+valid across Blood releases. `pkgCacheHash` can still change with the compiler,
+because the cache also holds receipts in the compiler's own format (0.0.26
+changed them); the auto-updater recomputes it with
+`scripts/refresh-fixture-hash.sh`. In your own project, expect to replace
+`pkgCacheHash` when you move to another Blood.
 
 ## Dev shell, editors and the agent skill
 
@@ -350,7 +354,7 @@ release every 15 minutes (GitHub Actions' minimum schedule is 5 minutes, and
 scheduled runs can be delayed or paused on inactive repos), runs
 `nix run .#update`, then runs `blood-upgrade` with the new compiler on `templates/default` and
 the `tests/fixtures/*` packages (applying Blood's changelog migration scripts
-to them), and runs `nix flake check -L` on the new version — compiler,
+to them), refreshes the dependency fixture's `pkgCacheHash`, and runs `nix flake check -L` on the new version — compiler,
 skill/catalogue/guide checks and fixtures — before committing
 `nix/blood-release.json` and any migrated template/fixture changes to `main`.
 A broken upstream release therefore fails the update workflow loudly instead
