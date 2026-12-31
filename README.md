@@ -325,9 +325,8 @@ CI also runs `nix build .#packages.<system>.default` and tests the template
 from a fresh directory with a local input override.
 
 `.github/workflows/ci.yml` runs on `aarch64-darwin`, `x86_64-linux`, and
-`aarch64-linux`. Linux jobs use Ubuntu 22.04 (and `ubuntu-22.04-arm`) because
-Blood's Linux wrapper needs unprivileged user namespaces, which Ubuntu 24.04
-restricts by default.
+`aarch64-linux`. The Linux jobs use Ubuntu 24.04, which lets no ordinary
+program make a user namespace: Blood runs without one.
 
 ## Updating Blood
 

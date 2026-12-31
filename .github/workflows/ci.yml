@@ -26,11 +26,10 @@ jobs:
           - system: aarch64-darwin
             runner: macos-15
           - system: x86_64-linux
-            # Blood's Linux wrapper needs unprivileged user namespaces, which
-            # Ubuntu 24.04 restricts by default.
-            runner: ubuntu-22.04
+            # It restricts unprivileged user namespaces, and Blood must not need one.
+            runner: ubuntu-24.04
           - system: aarch64-linux
-            runner: ubuntu-22.04-arm
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
