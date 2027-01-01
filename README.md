@@ -26,6 +26,13 @@ blood test
 nix build && nix run
 ```
 
+For several packages in one repository, start from the workspace template
+(`workspace.blood`, a program and a library):
+
+```sh
+nix flake init -t github:steveyackey/blood-nix#workspace
+```
+
 ### Versioning
 
 `blood-nix` versions track upstream Blood exactly: the single source of truth
@@ -90,8 +97,9 @@ and `mkBloodPackage { target = ...; }`.
 | `lib.<system>.{mkBloodPackage,mkBloodTest,mkShell}` | Reproducible builders for Blood projects; see below. |
 | `devShells.<system>.default` | Compiler, `clang-unwrapped`, `lld`, Git, CA certs, `nixd`, `nixfmt`, `wasmtime`, `wabt`, `binaryen`; sets `BLOOD_CC`, `BLOOD_WASM_LD`, `BLOOD_TOOLCHAIN=local`, `BLOOD_GIT`; includes `blood-wasm`; installs the agent skill (`installSkill = true`). |
 | `devShells.<system>.ci` | Minimal shell (no wasm packages, no skill install). |
-| `checks.<system>` | `blood-version`, `hello`, `tests`, `deps-offline`, `wasm`, `skill`, `skill-guide-std`, `format`. |
+| `checks.<system>` | `blood-version`, `hello`, `tests`, `deps-offline`, `workspace`, `wasm`, `skill`, `skill-guide-std`, `format`. |
 | `formatter.<system>` | `nixfmt` (run `nix fmt -- <files>` or `nix fmt -- --check <files>`). |
+| `templates.workspace` | The same for a Blood workspace: `workspace.blood`, a program `app` and a library `greeting`. |
 | `templates.default` | Blood app template with a flake, program, test, `AGENTS.md`/`CLAUDE.md` and skill ignore rules. |
 
 ## Building Blood projects
@@ -183,6 +191,14 @@ on a dirty git tree unless `--allow-dirty`, never downgrades migrations, and
 skips `blood test` (run it yourself; projects without tests exit 2). Options:
 `--dry-run`, `--from`, `--to`, `--allow-dirty`, `--skip-verify`,
 `--no-lint-fix`.
+
+### Workspaces
+
+With `workspace.blood` at the root of `src`, `mkBloodPackage` and `mkBloodTest`
+check, lint and test every member. `entry` or `programs` name the programs to
+build, such as `app.main` for the member `app`; `programs` takes those of
+several members. `package.lock` lies beside `workspace.blood` and one
+`pkgCacheHash` covers the dependencies of all members.
 
 ### Dependencies (`package.lock`)
 
@@ -418,8 +434,8 @@ scheduled `update-blood` workflow does not push to Cachix; it starts CI on
 and installer; `nix/lib.nix` holds `mkBloodPackage`/`mkBloodTest`/`mkShell`;
 `nix/editors.nix` builds editor packages from vendored MIT sources in
 `editors/`; `nix/checks.nix` defines flake checks; `nix/update.nix` +
-`scripts/update-blood.py` update the pin; `templates/default/` is the project
-template; `tests/fixtures/` feeds the checks; `.github/workflows/ci.yml` and
+`scripts/update-blood.py` update the pin; `templates/default/` and
+`templates/workspace/` are the project templates; `tests/fixtures/` feeds the checks; `.github/workflows/ci.yml` and
 `.github/workflows/update.yml` run CI and the auto-updater; `nix/upgrade.nix` +
 `scripts/upgrade-project.py` provide `blood-upgrade`. `devenv.nix`/`devenv.yaml` are
 kept as an alternative devenv.sh shell for working on this repository.

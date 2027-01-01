@@ -152,6 +152,18 @@
         '';
       };
 
+      templates.workspace = {
+        path = ./templates/workspace;
+        description = "A Blood workspace: a program and a library, with a flake, tests and a dev shell";
+        welcomeText = ''
+          nix develop          # compiler, clang, wasm tools, agent skill
+          blood test           # run every member's tests
+          blood new NAME       # new member; add it to workspace.blood
+          nix build && nix run # reproducible build and run
+          nix flake check -L   # build + test in the sandbox
+        '';
+      };
+
       # Cachix binary cache (see README "Binary cache"). Nix honors this only
       # when the flake is trusted (--accept-flake-config or trusted-users).
       nixConfig = {

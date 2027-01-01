@@ -8,6 +8,10 @@
 let
   inherit (pkgs) lib;
 
+  # Both fixtures with a dependency fetch the same `csv` commit, so the same
+  # cache. scripts/refresh-fixture-hash.sh rewrites this for a new Blood.
+  pkgCacheHash = "sha256-4Srdyp/DaQaRZogNJK6EEiImB6XtDfGL10dWs84w13g=";
+
   hello = bloodLib.mkBloodPackage {
     pname = "hello";
     version = "0.1.0";
@@ -22,12 +26,27 @@ let
   };
 
   # One dependency (`csv`) fetched by the fixed-output FOD, then built offline.
-  # scripts/refresh-fixture-hash.sh rewrites pkgCacheHash for a new Blood.
   helloDeps = bloodLib.mkBloodPackage {
     pname = "hello";
     version = "0.1.0";
     src = ../tests/fixtures/deps;
-    pkgCacheHash = "sha256-4Srdyp/DaQaRZogNJK6EEiImB6XtDfGL10dWs84w13g=";
+    inherit pkgCacheHash;
+    programs = [
+      {
+        name = "hello";
+        entry = "hello.main";
+      }
+    ];
+  };
+
+  # A workspace: `hello` uses the member `rows`, which has the dependency. The
+  # program has the name of its member's folder.
+  helloWorkspace = bloodLib.mkBloodPackage {
+    # Another pname than the fixture above, or Nix would reuse its cache.
+    pname = "hello-workspace";
+    version = "0.1.0";
+    src = ../tests/fixtures/workspace;
+    inherit pkgCacheHash;
     programs = [
       {
         name = "hello";
@@ -83,6 +102,17 @@ in
         got=$(${helloDeps}/bin/hello)
         if [ "$got" != "hello from hello" ]; then
           echo "unexpected deps hello output: $got" >&2
+          exit 1
+        fi
+        touch $out
+      '';
+
+  workspace =
+    pkgs.runCommand "blood-check-workspace" { passthru = { inherit (helloWorkspace) pkgCache; }; }
+      ''
+        got=$(${helloWorkspace}/bin/hello)
+        if [ "$got" != "hello from workspace" ]; then
+          echo "unexpected workspace output: $got" >&2
           exit 1
         fi
         touch $out

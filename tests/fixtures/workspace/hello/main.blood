@@ -1,0 +1,11 @@
+namespace hello
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.count("a,b\n1,2\n") == 2 {
+        std.sys.Stdio.write_out("hello from workspace\n")?
+    }
+}
+
+test "counts rows through the member" {
+    assert rows.count("a,b\n") == 1
+}

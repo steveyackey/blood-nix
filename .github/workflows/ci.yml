@@ -82,24 +82,27 @@ jobs:
           .#packages.${{ matrix.system }}.blood-grammar
           .#packages.${{ matrix.system }}.blood-nvim
 
-      # The template is a standalone flake with a github: input; test it from
+      # Each template is a standalone flake with a github: input; test it from
       # a fresh directory, overriding the input with this checkout.
-      - name: Template
+      - name: Templates
         run: |
-          tmp=$(mktemp -d)
-          cd "$tmp"
-          nix flake init -t "path:$GITHUB_WORKSPACE"
-          nix flake lock --override-input blood-nix "path:$GITHUB_WORKSPACE"
-          # GitHub Actions sets CI=true, which the shell skill hook respects;
-          # unset it here to exercise the template's opt-in installSkill = true.
-          env -u CI BLOOD_SKILL_INSTALL=1 \
-            nix develop --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file \
-            -c bash -c '
-              test -L .claude/skills/blood
-              test -L .agents/skills/blood
-              blood test
-            '
-          nix build --override-input blood-nix "path:$GITHUB_WORKSPACE"
-          test "$(./result/bin/app)" = "hello from app"
-          nix flake check -L --override-input blood-nix "path:$GITHUB_WORKSPACE"
-
+          check_template() {
+            tmp=$(mktemp -d)
+            cd "$tmp"
+            nix flake init -t "path:$GITHUB_WORKSPACE#$1"
+            nix flake lock --override-input blood-nix "path:$GITHUB_WORKSPACE"
+            # GitHub Actions sets CI=true, which the shell skill hook respects;
+            # unset it here to exercise the template's opt-in installSkill = true.
+            env -u CI BLOOD_SKILL_INSTALL=1 \
+              nix develop --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file \
+              -c bash -c '
+                test -L .claude/skills/blood
+                test -L .agents/skills/blood
+                blood test
+              '
+            nix build --override-input blood-nix "path:$GITHUB_WORKSPACE"
+            test "$(./result/bin/app)" = "$2"
+            nix flake check -L --override-input blood-nix "path:$GITHUB_WORKSPACE"
+          }
+          check_template default "hello from app"
+          check_template workspace "hello from workspace"

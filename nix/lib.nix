@@ -55,10 +55,20 @@ let
       inherit version;
       src = lib.fileset.toSource {
         root = src;
-        fileset = lib.fileset.unions [
-          (src + "/package.blood")
-          (src + "/package.lock")
-        ];
+        # A workspace has one package.lock at its root, and the manifests that
+        # it locks are those of the members.
+        fileset =
+          if builtins.pathExists (src + "/workspace.blood") then
+            lib.fileset.unions [
+              (src + "/workspace.blood")
+              (src + "/package.lock")
+              (lib.fileset.fileFilter (file: file.name == "package.blood") src)
+            ]
+          else
+            lib.fileset.unions [
+              (src + "/package.blood")
+              (src + "/package.lock")
+            ];
       };
       nativeBuildInputs = [
         blood
@@ -173,6 +183,12 @@ let
       }
       // extraEnv;
       defaultMode = if isWasm then "644" else "755";
+      # A workspace member's folder often has its program's name, and Blood
+      # does not write a program over a folder.
+      setBuilt = p: ''
+        built=${lib.escapeShellArg p.name}
+        if [ -d "$built" ]; then built=$TMPDIR/blood-out/$built; fi
+      '';
     in
     stdenv.mkDerivation {
       inherit
@@ -200,9 +216,11 @@ let
         ${lib.optionalString doCheck "blood check"}
         ${lib.optionalString doLint "blood lint"}
         ${lib.concatMapStringsSep "\n" (p: ''
+          ${setBuilt p}
+          mkdir -p "$(dirname "$built")"
           blood build ${lib.escapeShellArg p.entry} --release${
             lib.optionalString (target != null) " --target ${lib.escapeShellArg target}"
-          } -o ${lib.escapeShellArg p.name}
+          } -o "$built"
         '') programs}
         runHook postBuild
       '';
@@ -219,7 +237,8 @@ let
       installPhase = ''
         runHook preInstall
         ${lib.concatMapStringsSep "\n" (p: ''
-          install -Dm${p.mode or defaultMode} ${lib.escapeShellArg p.name} "$out/bin/${p.name}"
+          ${setBuilt p}
+          install -Dm${p.mode or defaultMode} "$built" "$out/bin/${p.name}"
         '') programs}
         runHook postInstall
       '';

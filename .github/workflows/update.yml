@@ -66,7 +66,7 @@ jobs:
           NEW: ${{ steps.check.outputs.new_version }}
         run: |
           upgrade=$(nix build --no-link --print-out-paths .#blood-upgrade)/bin/blood-upgrade
-          for dir in templates/default tests/fixtures/hello tests/fixtures/tests tests/fixtures/deps; do
+          for dir in templates/default templates/workspace tests/fixtures/hello tests/fixtures/tests tests/fixtures/deps tests/fixtures/workspace; do
             echo "::group::blood-upgrade $dir"
             (cd "$dir" && "$upgrade" --from "$OLD" --to "$NEW" --allow-dirty --skip-verify --no-state)
             echo "::endgroup::"
@@ -78,16 +78,20 @@ jobs:
         if: steps.check.outputs.up_to_date == 'false'
         run: scripts/refresh-fixture-hash.sh
 
-      - name: Smoke-test the template with the new compiler
+      - name: Smoke-test the templates with the new compiler
         if: steps.check.outputs.up_to_date == 'false'
         run: |
-          tmp=$(mktemp -d)
-          cp -a templates/default/. "$tmp/"
-          cd "$tmp"
-          nix flake lock --override-input blood-nix "path:$GITHUB_WORKSPACE"
-          nix build --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file
-          test "$(./result/bin/app)" = "hello from app"
-          nix flake check -L --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file
+          smoke() {
+            tmp=$(mktemp -d)
+            cp -a "$GITHUB_WORKSPACE/templates/$1/." "$tmp/"
+            cd "$tmp"
+            nix flake lock --override-input blood-nix "path:$GITHUB_WORKSPACE"
+            nix build --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file
+            test "$(./result/bin/app)" = "$2"
+            nix flake check -L --override-input blood-nix "path:$GITHUB_WORKSPACE" --no-update-lock-file
+          }
+          smoke default "hello from app"
+          smoke workspace "hello from workspace"
 
       # A release may change the skill layout, the generated packages catalog
       # or share/guide cards. Check everything before pushing the bump.
