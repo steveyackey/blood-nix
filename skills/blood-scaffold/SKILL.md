@@ -14,7 +14,12 @@ blood test
 nix build && nix run
 ```
 
-This writes `flake.nix`, `package.blood`, `main.blood`, `AGENTS.md`,
+For several packages in one repository, use the workspace template instead:
+`nix flake init -t github:steveyackey/blood-nix#workspace`. It writes
+`workspace.blood` with a program (`app/`) and a library (`greeting/`). Add a
+member with `blood new NAME` and list it in `members`.
+
+The default template writes `flake.nix`, `package.blood`, `main.blood`, `AGENTS.md`,
 `CLAUDE.md` and ignores. While working on a local `blood-nix` checkout, use
 `nix flake init -t path:/path/to/blood-nix` (or pass
 `--override-input blood-nix path:/path/to/blood-nix` to `nix` commands).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recompute `pkgCacheHash` of tests/fixtures/deps in nix/checks.nix.
+# Recompute `pkgCacheHash` of tests/fixtures/{deps,workspace} in nix/checks.nix.
 #
 # The fixture pins its dependency to one commit, but the fetched cache also
 # holds receipts whose names depend on the compiler, so a new Blood can need a
@@ -47,7 +47,7 @@ if ! [[ "$new" =~ ^$sri$ ]]; then
 fi
 
 set_hash "$new"
-nix build --no-link -L "$cache" || die "the build with the new hash failed"
+nix build --no-link -L "$cache" ".#checks.$system.workspace.pkgCache" || die "the build with the new hash failed"
 done=1
 if [ "$new" = "$old" ]; then
   echo "fixture hash unchanged: $old"

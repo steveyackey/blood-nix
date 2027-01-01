@@ -1,0 +1,14 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/result
+/result-*
+/.direnv/
+/.claude/skills/blood
+/.agents/skills/blood
+/.blood-nix-version

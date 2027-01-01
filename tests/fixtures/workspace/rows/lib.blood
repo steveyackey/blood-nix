@@ -1,0 +1,10 @@
+namespace rows
+
+pub fn count(text: str) -> u64 {
+    let stats = csv.scan_all(std.bytes.of_str(text).view_of(), csv.Options.rfc4180(), mut csv.NoopSink {}) ?? csv.ScanStats { rows: 0, fields: 0, line: 0 }
+    stats.rows
+}
+
+test "counts rows" {
+    assert count("a,b\n1,2\n") == 2
+}
