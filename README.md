@@ -81,6 +81,13 @@ supported here. WebAssembly targets (`wasm32-unknown-unknown`,
 `wasm32-wasip1`) are built with the nixpkgs Clang + `wasm-ld` in the dev shell
 and `mkBloodPackage { target = ...; }`.
 
+On Linux, `--target x86_64-unknown-linux-musl` (or `aarch64-...`) gives a static
+program that needs nothing of the machine it runs on. Set
+`BLOOD_MUSL_SYSROOT` to a folder that holds musl as Debian lays it out: copy
+the lines of `muslSysroot` in `nix/checks.nix`, which make one from nixpkgs'
+musl. A package's C that unwinds the stack (`_Unwind_Backtrace`) does not link
+there, as gcc's library for it is made for glibc.
+
 ## Outputs
 
 | Output | What it is |
@@ -97,7 +104,7 @@ and `mkBloodPackage { target = ...; }`.
 | `lib.<system>.{mkBloodPackage,mkBloodTest,mkShell}` | Reproducible builders for Blood projects; see below. |
 | `devShells.<system>.default` | Compiler, `clang-unwrapped`, `lld`, Git, CA certs, `nixd`, `nixfmt`, `wasmtime`, `wabt`, `binaryen`; sets `BLOOD_CC`, `BLOOD_WASM_LD`, `BLOOD_TOOLCHAIN=local`, `BLOOD_GIT`; includes `blood-wasm`; installs the agent skill (`installSkill = true`). |
 | `devShells.<system>.ci` | Minimal shell (no wasm packages, no skill install). |
-| `checks.<system>` | `blood-version`, `hello`, `tests`, `deps-offline`, `workspace`, `wasm`, `skill`, `skill-guide-std`, `format`. |
+| `checks.<system>` | `blood-version`, `hello`, `tests`, `deps-offline`, `workspace`, `wasm`, `static` (Linux), `skill`, `skill-guide-std`, `format`. |
 | `formatter.<system>` | `nixfmt` (run `nix fmt -- <files>` or `nix fmt -- --check <files>`). |
 | `templates.workspace` | The same for a Blood workspace: `workspace.blood`, a program `app` and a library `greeting`. |
 | `templates.default` | Blood app template with a flake, program, test, `AGENTS.md`/`CLAUDE.md` and skill ignore rules. |

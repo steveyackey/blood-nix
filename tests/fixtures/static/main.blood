@@ -1,0 +1,16 @@
+namespace hello
+
+extern service Libc {
+    fn is_glibc() -> i32 = "hello_is_glibc"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let glibc = provide { Libc } { Libc.is_glibc() }
+    std.sys.Stdio.write_out(if glibc == 1 { "hello from glibc\n" } else { "hello from musl\n" })?
+}
+
+test "a native build has glibc" {
+    provide { Libc } {
+        assert Libc.is_glibc() == 1
+    }
+}

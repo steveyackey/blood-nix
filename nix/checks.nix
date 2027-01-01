@@ -68,6 +68,23 @@ let
     ];
   };
 
+  # A static program, with musl in place of glibc. Blood looks for musl in the
+  # folders that Debian has, and trusts no links out of them, so these are copies.
+  muslTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
+  muslSysroot = pkgs.runCommand "blood-musl-sysroot" { } ''
+    dir=${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl
+    mkdir -p $out/usr/include $out/usr/lib
+    cp -rL ${lib.getDev pkgs.musl}/include $out/usr/include/$dir
+    cp -rL ${lib.getLib pkgs.musl}/lib $out/usr/lib/$dir
+  '';
+  helloStatic = bloodLib.mkBloodPackage {
+    pname = "hello";
+    version = "0.1.0";
+    src = ../tests/fixtures/static;
+    target = muslTarget;
+    extraEnv.BLOOD_MUSL_SYSROOT = "${muslSysroot}";
+  };
+
   toolchain = blood.passthru.toolchain or blood;
   skill = blood.passthru.skill;
   skillUpstream = blood.passthru.skillUpstream;
@@ -217,4 +234,22 @@ in
         nixfmt --check "''${files[@]}"
         touch $out
       '';
+}
+// lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+  # It runs, asks for no loader, and its C saw musl's headers.
+  static = pkgs.runCommand "blood-check-static" { } ''
+    got=$(${helloStatic}/bin/hello)
+    if [ "$got" != "hello from musl" ]; then
+      echo "unexpected static output: $got" >&2
+      exit 1
+    fi
+    ${pkgs.stdenv.cc.bintools.bintools}/bin/readelf -lW ${helloStatic}/bin/hello > headers
+    grep -q LOAD headers
+    if grep -E 'INTERP|DYNAMIC' headers; then exit 1; fi
+    # Without musl's folders nothing of glibc takes their place.
+    echo '#include <stdio.h>' > probe.c
+    ${blood.passthru.cc}/bin/clang -nostdlibinc -c probe.c -o probe.o
+    if ${blood.passthru.cc}/bin/clang --target=${muslTarget} -nostdlibinc -c probe.c -o probe.o; then exit 1; fi
+    touch $out
+  '';
 }
