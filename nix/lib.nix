@@ -78,14 +78,23 @@ let
       env = {
         BLOOD_TOOLCHAIN = "local";
         BLOOD_GIT = lib.getExe git;
-        GIT_SSL_CAINFO = "${cacert}/etc/ssl/certs/ca-bundle.crt";
-        SSL_CERT_FILE = "${cacert}/etc/ssl/certs/ca-bundle.crt";
       };
+      # The caller's proxy, and NIX_SSL_CERT_FILE for its root certificate.
+      impureEnvVars = lib.fetchers.proxyImpureEnvVars;
       buildPhase = ''
         runHook preBuild
         export HOME=$TMPDIR
         export BLOOD_CACHE_DIR=$TMPDIR/blood-cache
         export BLOOD_PKG_CACHE=$out/cache
+        # cacert's setup hook keeps a readable NIX_SSL_CERT_FILE of the caller
+        # and else uses its own bundle. The sandbox hides most callers' files,
+        # but Nix puts its `ssl-cert-file` at this path for a fetch like this.
+        # pkgCacheHash, not TLS, is what vouches for the packages.
+        if [ "$NIX_SSL_CERT_FILE" = ${cacert}/etc/ssl/certs/ca-bundle.crt ] \
+          && [ -r /etc/ssl/certs/ca-certificates.crt ]; then
+          export NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+        fi
+        export SSL_CERT_FILE=$NIX_SSL_CERT_FILE GIT_SSL_CAINFO=$NIX_SSL_CERT_FILE
         mkdir -p "$BLOOD_CACHE_DIR" "$BLOOD_PKG_CACHE"
         blood pkg fetch
         runHook postBuild
