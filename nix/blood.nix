@@ -219,17 +219,25 @@ let
             exit 0
           fi
         fi
-        file=
+        file= compile= musl=
         for word in "$@"; do
           case $word in
-            -c) exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -idirafter ${lib.getDev libc}/include -Wno-unused-command-line-argument "$@" ;;
+            -c) compile=1 ;;
+            --target=*-musl) musl=1 ;;
             -*) ;;
             *) file=1 ;;
           esac
         done
+        # A static program has musl in place of glibc, and Blood names its folders itself
+        # (BLOOD_MUSL_SYSROOT). With glibc's start files or loader it would crash as it starts.
+        if [ -n "$compile" ]; then
+          [ -n "$musl" ] || set -- -idirafter ${lib.getDev libc}/include "$@"
+          exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -Wno-unused-command-line-argument "$@"
+        fi
         # Only asked something, as by Blood's `clang -v --target=...`. -Wl, below counts as a file: clang would
         # link, fail, and Blood would keep no verdict of a test that links a library (0.0.24).
         [ -n "$file" ] || exec @out@/libexec/clang "$@"
+        [ -z "$musl" ] || exec @out@/libexec/clang -B@out@/gcc -L@out@/gcc --ld-path=@out@/libexec/ld "$@"
         exec @out@/libexec/clang -B@out@/gcc -B${libc}/lib -L@out@/gcc -L${lib.getLib gcc}/lib -L${libc}/lib \
           --ld-path=@out@/libexec/ld \
           -Wl,-dynamic-linker=${stdenv.cc.bintools.dynamicLinker} "$@"
