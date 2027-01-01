@@ -145,17 +145,31 @@ The template's `flake.nix` uses `blood-nix.lib`:
 (`"<pname>.main"`), `programs` (list of `{ name; entry; mode?; }`, for several
 outputs or wasm), `pkgCacheHash`, `doCheck` (default `true`: `blood check`,
 `blood lint` in build and `blood test` in check), `doLint`, `target`
-(`"wasm32-wasip1"` etc.), `clang`, `lld`, `extraNativeBuildInputs`,
-`extraBuildInputs`, `extraEnv`, `meta`.
+(`"wasm32-wasip1"` etc.), `llvmPackages` (default `pkgs.llvmPackages`),
+`clang`, `lld`, `extraNativeBuildInputs`, `extraBuildInputs`, `extraEnv`,
+`meta`.
 
 `mkBloodTest` args: `pname`, `version`, `src`, `pkgCacheHash`, `target`,
-`clang`, `lld`, `testFlags`, `extra*`, `meta`.
+`llvmPackages`, `clang`, `lld`, `testFlags`, `extra*`, `meta`.
 
 `mkShell` args: `packages`, `wasm` (default `true`), `installSkill` (default
-`false`; set `true` to link the skill on shell entry), `clang`, `lld`,
-`extraEnv`, `shellHook`. On Linux `BLOOD_CC` defaults to the slim native driver
-(`blood.passthru.cc`) so native links find crt/gcc; `blood-wasm` switches to
-full clang + `wasm-ld` for wasm builds.
+`false`; set `true` to link the skill on shell entry), `llvmPackages`, `clang`,
+`lld`, `extraEnv`, `shellHook`. On Linux `BLOOD_CC` defaults to the slim native
+driver (`blood.passthru.cc`) so native links find crt/gcc; `blood-wasm` switches
+to full clang + `wasm-ld` for wasm builds.
+
+Pass `llvmPackages = pkgs.llvmPackages_22;` to any of the three to use that
+LLVM for clang/lld (and, on Linux, Blood's slim cc driver). The library
+rebuilds the compiler with the same `llvmPackages`; `pkgs.llvmPackages` (the
+nixpkgs default, 21.1.8 in the pinned nixpkgs) stays the default.
+
+```nix
+packages.${system}.default = blood-nix.lib.${system}.mkBloodPackage {
+  pname = "app";
+  src = ./.;
+  llvmPackages = pkgs.llvmPackages_22;
+};
+```
 
 Every build is hermetic: caches live under `$TMPDIR`, `BLOOD_OFFLINE=1` forbids
 network/toolchain downloads, and `BLOOD_CC` points at `clang-unwrapped` (or

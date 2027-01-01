@@ -13,23 +13,27 @@
       systems = builtins.attrNames release.assets;
       forEach = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system} system);
 
-      compiler = pkgs: pkgs.callPackage ./nix/blood.nix { };
-      helpers =
-        pkgs:
+      # `llvmPackages` is explicit so a project can select e.g.
+      # `pkgs.llvmPackages_22`; on Linux this also rebuilds Blood's slim cc.
+      compiler = pkgs: llvmPackages: pkgs.callPackage ./nix/blood.nix { inherit llvmPackages; };
+      defaultCompiler = pkgs: compiler pkgs pkgs.llvmPackages;
+      helpersFor =
+        pkgs: llvmPackages:
         let
-          blood = compiler pkgs;
+          blood = compiler pkgs llvmPackages;
         in
         pkgs.callPackage ./nix/lib.nix {
-          inherit blood;
+          inherit blood llvmPackages;
           skill = blood.passthru.skill;
           skillUpstream = blood.passthru.skillUpstream;
           skillInstall = blood.passthru.skillInstall;
           upgrade = pkgs.callPackage ./nix/upgrade.nix { inherit blood; };
         };
+      helpers = pkgs: helpersFor pkgs pkgs.llvmPackages;
       editorsOf =
         pkgs:
         let
-          blood = compiler pkgs;
+          blood = defaultCompiler pkgs;
         in
         pkgs.callPackage ./nix/editors.nix {
           inherit blood;
@@ -39,7 +43,7 @@
       packages = forEach (
         pkgs: _:
         let
-          blood = compiler pkgs;
+          blood = defaultCompiler pkgs;
           editors = editorsOf pkgs;
           upgrade = pkgs.callPackage ./nix/upgrade.nix { inherit blood; };
         in
@@ -64,7 +68,7 @@
       apps = forEach (
         pkgs: _:
         let
-          blood = compiler pkgs;
+          blood = defaultCompiler pkgs;
           editors = editorsOf pkgs;
         in
         {
@@ -123,8 +127,22 @@
 
       lib = forEach (
         pkgs: _:
-        (helpers pkgs)
+        let
+          default = helpers pkgs;
+          withLlvm =
+            name: args:
+            let
+              llvmPackages = args.llvmPackages or pkgs.llvmPackages;
+            in
+            (helpersFor pkgs llvmPackages).${name} args;
+        in
+        default
         // {
+          # Accept `llvmPackages` like `pkgs.llvmPackages_22`; the compiler
+          # (and its Linux cc driver) is rebuilt with the same LLVM.
+          mkBloodPackage = withLlvm "mkBloodPackage";
+          mkBloodTest = withLlvm "mkBloodTest";
+          mkShell = withLlvm "mkShell";
           inherit release;
           bloodVersion = release.version;
         }
@@ -134,7 +152,7 @@
         pkgs: _:
         import ./nix/checks.nix {
           inherit pkgs;
-          blood = compiler pkgs;
+          blood = defaultCompiler pkgs;
           bloodLib = helpers pkgs;
         }
       );

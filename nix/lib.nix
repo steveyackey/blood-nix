@@ -11,6 +11,10 @@
 {
   pkgs,
   blood,
+  # LLVM used for clang/lld and, on Linux, Blood's slim native cc driver. The
+  # flake's `lib.<system>` entry points rebuild `blood` with a caller-chosen
+  # `llvmPackages`; this is the default for the repository's own builds.
+  llvmPackages ? pkgs.llvmPackages,
   # `blood.passthru.skill` (Nix-adjusted) and friends.
   skill,
   skillUpstream,
@@ -23,10 +27,27 @@ let
     stdenv
     cacert
     git
-    llvmPackages
     ;
 
+  defaultLlvmPackages = llvmPackages;
+
   isWasmTarget = target: target != null && lib.hasPrefix "wasm32" target;
+
+  # On Linux native builds Blood uses its slim packaged driver, built from the
+  # same LLVM as the compiler. Keep using it only when it matches the selected
+  # LLVM (a direct lib.nix caller may pass another one).
+  linuxNativeClang =
+    {
+      llvmPackages,
+      fallback ? llvmPackages.clang-unwrapped,
+    }:
+    let
+      cc = blood.passthru.cc or null;
+    in
+    if cc != null && (cc.passthru.clang.version or "") == llvmPackages.clang-unwrapped.version then
+      cc
+    else
+      fallback;
 
   # clang-unwrapped avoids cc-wrapper hardening flags that break wasm targets.
   # On Linux native builds this defaults to Blood's slim packaged driver.
@@ -34,11 +55,12 @@ let
     {
       target ? null,
       clang ? null,
+      llvmPackages ? defaultLlvmPackages,
     }:
     if clang != null then
       clang
     else if stdenv.hostPlatform.isLinux && !isWasmTarget target then
-      blood.passthru.cc or llvmPackages.clang-unwrapped
+      linuxNativeClang { inherit llvmPackages; }
     else
       llvmPackages.clang-unwrapped;
 
@@ -149,6 +171,10 @@ let
       doLint ? doCheck,
       # e.g. "wasm32-unknown-unknown" or "wasm32-wasip1"; null = host native.
       target ? null,
+      # LLVM for clang/lld (and Blood's Linux native cc driver); defaults to
+      # the LLVM this helper was built with (pkgs.llvmPackages). The flake's
+      # lib.<system> entry point rebuilds the compiler for a chosen one.
+      llvmPackages ? defaultLlvmPackages,
       clang ? null,
       lld ? llvmPackages.lld,
       extraNativeBuildInputs ? [ ],
@@ -158,13 +184,13 @@ let
     }:
     let
       isWasm = isWasmTarget target;
-      clangPkg = clangFor { inherit target clang; };
+      clangPkg = clangFor { inherit target clang llvmPackages; };
       # `blood test` always links a native test binary. On Linux a wasm build
       # uses clang-unwrapped, which has no crt* start files; tests use the slim
       # native driver instead (and no wasm linker).
       nativeClangPkg =
         if isWasm && stdenv.hostPlatform.isLinux then
-          blood.passthru.cc or llvmPackages.clang-unwrapped
+          linuxNativeClang { inherit llvmPackages; }
         else
           clangPkg;
       # Drop Nix result symlinks (and .git, object files) so `nix build` followed
@@ -270,6 +296,7 @@ let
       src,
       pkgCacheHash ? null,
       target ? null,
+      llvmPackages ? defaultLlvmPackages,
       clang ? null,
       lld ? llvmPackages.lld,
       testFlags ? [ ],
@@ -280,10 +307,10 @@ let
     }:
     let
       isWasm = isWasmTarget target;
-      clangPkg = clangFor { inherit target clang; };
+      clangPkg = clangFor { inherit target clang llvmPackages; };
       nativeClangPkg =
         if isWasm && stdenv.hostPlatform.isLinux then
-          blood.passthru.cc or llvmPackages.clang-unwrapped
+          linuxNativeClang { inherit llvmPackages; }
         else
           clangPkg;
       cleanSrc = if builtins.isPath src then lib.cleanSource src else src;
@@ -366,6 +393,7 @@ let
       # Opt-in: link the version-matched agent skill into the project on shell
       # entry (never outside a git root / directory with package.blood).
       installSkill ? false,
+      llvmPackages ? defaultLlvmPackages,
       clang ? llvmPackages.clang-unwrapped,
       lld ? llvmPackages.lld,
       extraEnv ? { },
@@ -375,7 +403,14 @@ let
       skillDir = "${skill}/share/skills/blood/blood";
       # A wasm-capable clang is the default everywhere; on Linux native builds
       # the slim packaged driver links the host's crt/gcc files correctly.
-      nativeClang = if stdenv.hostPlatform.isLinux then blood.passthru.cc or clang else clang;
+      nativeClang =
+        if stdenv.hostPlatform.isLinux then
+          linuxNativeClang {
+            inherit llvmPackages;
+            fallback = clang;
+          }
+        else
+          clang;
       blood-wasm = pkgs.writeShellScriptBin "blood-wasm" ''
         export BLOOD_CC=${lib.escapeShellArg (lib.getExe' clang "clang")}
         export BLOOD_WASM_LD=${lib.escapeShellArg (lib.getExe' lld "wasm-ld")}
