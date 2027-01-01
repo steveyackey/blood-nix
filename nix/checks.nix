@@ -248,8 +248,8 @@ in
     if grep -E 'INTERP|DYNAMIC' headers; then exit 1; fi
     # Without musl's folders nothing of glibc takes their place.
     echo '#include <stdio.h>' > probe.c
-    ${blood.passthru.cc}/bin/clang -c probe.c -o probe.o
-    if ${blood.passthru.cc}/bin/clang --target=${muslTarget} -c probe.c -o probe.o; then exit 1; fi
+    ${blood.passthru.cc}/bin/clang -nostdlibinc -c probe.c -o probe.o
+    if ${blood.passthru.cc}/bin/clang --target=${muslTarget} -nostdlibinc -c probe.c -o probe.o; then exit 1; fi
     touch $out
   '';
 }

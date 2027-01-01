@@ -231,8 +231,9 @@ let
         # A static program has musl in place of glibc, and Blood names its folders itself
         # (BLOOD_MUSL_SYSROOT). With glibc's start files or loader it would crash as it starts.
         if [ -n "$compile" ]; then
+          set -- -Wno-unused-command-line-argument "$@"
           [ -n "$musl" ] || set -- -idirafter ${lib.getDev libc}/include "$@"
-          exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -Wno-unused-command-line-argument "$@"
+          exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} "$@"
         fi
         # Only asked something, as by Blood's `clang -v --target=...`. -Wl, below counts as a file: clang would
         # link, fail, and Blood would keep no verdict of a test that links a library (0.0.24).

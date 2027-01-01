@@ -82,9 +82,11 @@ supported here. WebAssembly targets (`wasm32-unknown-unknown`,
 and `mkBloodPackage { target = ...; }`.
 
 On Linux, `--target x86_64-unknown-linux-musl` (or `aarch64-...`) gives a static
-program that needs nothing of the machine it runs on. Blood looks for musl in
-`BLOOD_MUSL_SYSROOT`, with Debian's folders in it; `muslSysroot` in
-`nix/checks.nix` makes one from nixpkgs' musl.
+program that needs nothing of the machine it runs on. Set
+`BLOOD_MUSL_SYSROOT` to a folder that holds musl as Debian lays it out: copy
+the lines of `muslSysroot` in `nix/checks.nix`, which make one from nixpkgs'
+musl. A package's C that unwinds the stack (`_Unwind_Backtrace`) does not link
+there, as gcc's library for it is made for glibc.
 
 ## Outputs
 
