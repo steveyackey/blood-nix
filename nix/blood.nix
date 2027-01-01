@@ -93,6 +93,8 @@ let
       ln -s $out/libexec/blood/share/migrations $out/share/blood/migrations
     '';
     passthru = {
+      # Once the unwrapped compiler, on Linux; it is one package now.
+      inherit toolchain;
       skill = skill.blood-skill-nix;
       skillUpstream = skill.blood-skill;
       skillInstall = skill.blood-skill-install;
