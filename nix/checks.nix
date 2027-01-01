@@ -128,6 +128,21 @@ in
     touch $out
   '';
 
+  # A link to another version's skill is replaced also while that version is
+  # still in the store, and nothing is left beside it.
+  skill-install = pkgs.runCommand "blood-check-skill-install" { } ''
+    for rel in .claude/skills .agents/skills; do
+      mkdir -p "p/$rel"
+      ln -s ${skillDirUpstream} "p/$rel/blood"
+    done
+    ${lib.getExe blood.passthru.skillInstall} --root "$PWD/p"
+    for rel in .claude/skills .agents/skills; do
+      test "$(readlink "p/$rel/blood")" = ${skillDir}
+      test "$(ls -A "p/$rel")" = blood
+    done
+    touch $out
+  '';
+
   # The skill's generated `blood guide std` block matches this compiler.
   skill-guide-std =
     pkgs.runCommand "blood-check-skill-guide-std"

@@ -185,7 +185,8 @@ let
           tmp="$dest.tmp.$$"
           rm -f "$tmp"
           ln -s "$skill" "$tmp"
-          mv -f "$tmp" "$dest"
+          # -T: $dest may be a link to a live folder, which mv would move into.
+          mv -fT "$tmp" "$dest"
         else
           if [ -L "$dest" ]; then
             cur="$(readlink "$dest" || true)"
