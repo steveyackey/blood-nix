@@ -312,6 +312,17 @@ caught on upgrades.
   `zed: install dev extension`.
 - `nix/nvim-init.lua` is the LSP/fold setup from upstream's Neovim README.
 
+## On Linux
+
+The compiler runs as any other program, without a sandbox of its own, so it
+sees the machine as it is:
+
+- With the default `BLOOD_CC` it links with the lld of this package. If you set
+  `BLOOD_CC` to another clang, Blood may pick an `ld.lld` of the machine.
+- `/nix/store` is mounted as the machine has it. Up to the first v0.0.28 it was
+  read-only for Blood and the tests it ran, also where the machine has it
+  writable, as outside NixOS.
+
 ## Checks and CI
 
 ```sh
@@ -325,9 +336,8 @@ CI also runs `nix build .#packages.<system>.default` and tests the template
 from a fresh directory with a local input override.
 
 `.github/workflows/ci.yml` runs on `aarch64-darwin`, `x86_64-linux`, and
-`aarch64-linux`. Linux jobs use Ubuntu 22.04 (and `ubuntu-22.04-arm`) because
-Blood's Linux wrapper needs unprivileged user namespaces, which Ubuntu 24.04
-restricts by default.
+`aarch64-linux`. The Linux jobs use Ubuntu 24.04, which lets no ordinary
+program make a user namespace: Blood runs without one.
 
 ## Updating Blood
 

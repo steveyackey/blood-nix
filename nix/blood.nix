@@ -1,8 +1,8 @@
 # The Blood compiler, from its release archives, pinned by hash;
-# `scripts/update-blood.py` / `nix run .#update` moves it to another release. The binary must stay
-# byte-identical and be started as itself, because its precompiled std-store
-# refuses any other compiler: so on Linux it is neither patched nor handed to
-# a loader, but runs where /lib holds the loader it asks for.
+# `scripts/update-blood.py` / `nix run .#update` moves it to another release. Its
+# precompiled std-store refuses any other compiler, and on Linux knows this one by
+# its build ID (since 0.0.24): so there only the loader and the run path are
+# patched, which keep that. It is not stripped, nor signed again on a Mac.
 #
 # What it calls is clang, on LLVM code, once per batch and once to link. Clang
 # as nixpkgs ships it brings 2 GB (static libraries, gcc, Python, tools), so
@@ -13,12 +13,10 @@
   stdenvNoCC,
   fetchurl,
   runCommand,
-  writeShellScript,
   runtimeShell,
   makeWrapper,
   patchelf,
   removeReferencesTo,
-  bubblewrap,
   cacert,
   coreutils,
   gitMinimal,
@@ -61,7 +59,7 @@ let
     sourceRoot = ".";
     dontConfigure = true;
     dontBuild = true;
-    nativeBuildInputs = lib.optional stdenv.hostPlatform.isDarwin makeWrapper;
+    nativeBuildInputs = [ makeWrapper ] ++ lib.optional stdenv.hostPlatform.isLinux patchelf;
     # Stripping or signing it again would make it another compiler.
     dontFixup = true;
     # The std-store must stay beside the binary, mtimes included.
@@ -71,9 +69,19 @@ let
       if [ -e blood-dev ]; then cp -a blood-dev $out/libexec/blood/; fi
       cp -a LICENSE README.md THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt $out/share/doc/blood/
     ''
-    + lib.optionalString stdenv.hostPlatform.isDarwin ''
-      makeWrapper $out/libexec/blood/blood $out/bin/blood \
-        --set-default BLOOD_TOOLCHAIN local
+    + lib.optionalString stdenv.hostPlatform.isLinux ''
+      # Another build ID, or none, and Blood would compile its standard library anew each time.
+      id() { od -An -v -tx1 "$1" | tr -d ' \n' | grep -oE '040000001400000003000000474e5500[0-9a-f]{40}'; }
+      for program in $out/libexec/blood/blood*; do
+        before=$(id $program)
+        chmod u+w $program
+        patchelf --set-interpreter ${stdenv.cc.bintools.dynamicLinker} --set-rpath ${libc}/lib $program
+        chmod u-w $program
+        [ -n "$before" ] && [ "$before" = "$(id $program)" ]
+      done
+    ''
+    + ''
+      makeWrapper $out/libexec/blood/blood $out/bin/blood ${lib.escapeShellArgs wrapped}
       if [ -e $out/libexec/blood/blood-dev ]; then
         makeWrapper $out/libexec/blood/blood-dev $out/bin/blood-dev
       fi
@@ -85,6 +93,8 @@ let
       ln -s $out/libexec/blood/share/migrations $out/share/blood/migrations
     '';
     passthru = {
+      # Once the unwrapped compiler, on Linux; it is one package now.
+      inherit toolchain;
       skill = skill.blood-skill-nix;
       skillUpstream = skill.blood-skill;
       skillInstall = skill.blood-skill-install;
@@ -107,14 +117,23 @@ let
       version
       ;
   };
-  loader = baseNameOf stdenv.cc.bintools.dynamicLinker;
-  # The path written into the compiler.
-  fhsLoader =
-    {
-      aarch64-linux = "/lib/${loader}";
-      x86_64-linux = "/lib64/${loader}";
-    }
-    .${stdenv.hostPlatform.system};
+  # What Blood is told unless its caller says otherwise. BLOOD_GIT, as it would
+  # take /usr/bin/git before any on PATH.
+  wrapped = [
+    "--set-default"
+    "BLOOD_TOOLCHAIN"
+    "local"
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isLinux [
+    "--set-default"
+    "BLOOD_CC"
+    "${cc}/bin/clang"
+    "--set-default"
+    "BLOOD_GIT"
+    "${gitMinimal}/bin/git"
+    "--run"
+    "[ -e /etc/ssl/certs/ca-certificates.crt ] || export GIT_SSL_CAINFO=\"\${GIT_SSL_CAINFO:-${cacert}/etc/ssl/certs/ca-bundle.crt}\""
+  ];
   gcc = stdenv.cc.cc;
   libc = stdenv.cc.libc;
   clang = llvmPackages.clang-unwrapped;
@@ -157,6 +176,8 @@ let
         substitute ${stdenv.cc.bintools}/bin/ld $out/libexec/ld \
           --replace-fail ${stdenv.cc.bintools.bintools}/bin/ld $out/libexec/ld.lld
         chmod +x $out/libexec/ld
+        # Beside clang, where Blood looks first: else it would link with an lld of the machine.
+        ln -s ../libexec/ld $out/bin/ld.lld
         cp ${gcc}/lib/gcc/*/*/crt*.o ${gcc}/lib/gcc/*/*/libgcc*.a $out/gcc/
         # For the C that a package brings along (scootpam/converse.c).
         cp -r ${clang.lib}/lib/clang/$major $out/lib/clang/
@@ -177,12 +198,12 @@ let
         done
         cat > $out/bin/clang <<'END'
         #!${runtimeShell}
-        # Blood asks these two with every link, the second before and after it: 8 ms each. All that
+        # Blood asks these with every link, the second before and after it: 8 ms each. All that
         # we link with is fixed here, but for LIBRARY_PATH. Clang would also name folders of the machine, such as
         # /lib, if they are there; the answers leave them out. What else clang heeds, it answers itself.
         asked=
         case "$*" in
-          "-v --target=${stdenv.hostPlatform.config}") asked=version ;;
+          "-v --target=${stdenv.hostPlatform.config}" | "-v --target=${stdenv.hostPlatform.config} -###") asked=version ;;
           "-### -v --target=${stdenv.hostPlatform.config} -o /dev/null /dev/null") asked=linker ;;
         esac
         if [ -n "$asked" ] && [ -e @out@/libexec/$asked ] &&
@@ -223,77 +244,14 @@ let
         ask "" "''${version[@]}" > version
         ask @dirs@ "''${linker[@]}" | sed 's/"-L@dirs@" /@dirs@/' > linker
         grep -qF @dirs@ linker
-        for dirs in "" /a /a:/b.c/d-1:/a; do ask "$dirs" "''${version[@]}"; ask "$dirs" "''${linker[@]}"; done > by-clang
+        for dirs in "" /a /a:/b.c/d-1:/a; do ask "$dirs" "''${version[@]}"; ask "$dirs" "''${version[@]}" '-###'; ask "$dirs" "''${linker[@]}"; done > by-clang
         cp version linker $out/libexec/
-        for dirs in "" /a /a:/b.c/d-1:/a; do ask "$dirs" "''${version[@]}"; ask "$dirs" "''${linker[@]}"; done > by-hand
+        for dirs in "" /a /a:/b.c/d-1:/a; do ask "$dirs" "''${version[@]}"; ask "$dirs" "''${version[@]}" '-###'; ask "$dirs" "''${linker[@]}"; done > by-hand
         cmp by-clang by-hand
         # Its own headers and glibc's, as a package's C asks for them.
         printf '#include <stddef.h>\n#include <stdlib.h>\nint main(void) { return 0; }\n' > probe.c
         $out/bin/clang -c probe.c -o probe.o
         $out/bin/clang probe.o -o probe && ./probe
       '';
-
-  # Everything stays where it is but for /lib and /lib64. So a program of a
-  # system like Ubuntu finds no library in there but glibc's, and Blood would
-  # take /usr/bin/git before any on PATH.
-  run = writeShellScript "blood" ''
-    export BLOOD_CC=${"$"}{BLOOD_CC:-${cc}/bin/clang} BLOOD_GIT=${"$"}{BLOOD_GIT:-${gitMinimal}/bin/git} BLOOD_TOOLCHAIN=${"$"}{BLOOD_TOOLCHAIN:-local}
-    [ -e /etc/ssl/certs/ca-certificates.crt ] || export GIT_SSL_CAINFO=${"$"}{GIT_SSL_CAINFO:-${cacert}/etc/ssl/certs/ca-bundle.crt}
-    binds=()
-    for dir in /*; do
-      case $dir in
-        /lib | /lib64 | /proc | /dev) ;;
-        *) if [ -L "$dir" ]; then
-             binds+=(--symlink "$(${coreutils}/bin/readlink "$dir")" "$dir")
-           else
-             binds+=(--bind "$dir" "$dir")
-           fi ;;
-      esac
-    done
-    # With an lld in sight Blood links with that one, not with the script of `cc`
-    # that writes the run path. An lld from outside would not start in here either.
-    IFS=:
-    for dir in $PATH /usr/bin /usr/local/bin /usr/lib/llvm-*/bin; do
-      for lld in "$dir"/ld.lld*; do
-        [ ! -f "$lld" ] || binds+=(--ro-bind /dev/null "$(${coreutils}/bin/readlink -e "$lld")")
-      done
-    done
-    unset IFS
-    # On NixOS nobody can write to the store, and our programs trust a font there
-    # to stay as it is. Elsewhere only Nix itself does: the same is true in here.
-    [ -w /nix/store ] || binds+=(--ro-bind /nix/store /nix/store)
-    exec ${bubblewrap}/bin/bwrap "${"$"}{binds[@]}" \
-      --dev-bind /dev /dev --proc /proc \
-      --symlink ${libc}/lib/${loader} ${fhsLoader} \
-      --die-with-parent \
-      ${toolchain}/libexec/blood/blood "$@"
-  '';
 in
-if stdenv.hostPlatform.isDarwin then
-  toolchain
-else
-  runCommand "blood-${version}"
-    {
-      inherit version meta;
-      pname = "blood";
-      passthru = {
-        inherit cc toolchain;
-        skill = skill.blood-skill-nix;
-        skillUpstream = skill.blood-skill;
-        skillInstall = skill.blood-skill-install;
-      };
-    }
-    ''
-      mkdir -p $out/bin $out/share/blood $out/share/doc/blood
-      ln -s ${run} $out/bin/blood
-      if [ -e ${toolchain}/libexec/blood/blood-dev ]; then
-        ln -s ${toolchain}/libexec/blood/blood-dev $out/bin/blood-dev
-      fi
-      # The agent skill of this very version.
-      ln -s ${toolchain}/libexec/blood/share/skill $out/share/blood/skill
-      if [ -d ${toolchain}/libexec/blood/share/guide ]; then
-        ln -s ${toolchain}/libexec/blood/share/guide $out/share/blood/guide
-      fi
-      ln -s ${toolchain}/libexec/blood/share/migrations $out/share/blood/migrations
-      ln -s ${toolchain}/share/doc/blood/* $out/share/doc/blood/
-    ''
+toolchain
