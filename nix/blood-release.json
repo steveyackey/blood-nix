@@ -1,17 +1,17 @@
 {
-  "version": "0.0.28",
+  "version": "0.0.29",
   "assets": {
     "x86_64-linux": {
       "host": "linux-x86_64",
-      "hash": "sha256-ZyL0jsBAcBdZXAU5aCB3EyOFYHcQ8WV+N2aISmSDNls="
+      "hash": "sha256-m3lTfWCWdHl56h1j2SoUqs1KBBq44bTG6OdDKatCEIM="
     },
     "aarch64-linux": {
       "host": "linux-arm64",
-      "hash": "sha256-ZXYQ82osCwQUimUfLxMI9Y7zBOEfKZGkt+CtIgfbG84="
+      "hash": "sha256-fYnDc7kyrjGMAiZE5xAfqaLNeS/yk+dgEsGavMW1ECU="
     },
     "aarch64-darwin": {
       "host": "macos-arm64",
-      "hash": "sha256-ZwN/SxPW6OrP2fMg2sKgL59v45MmO+0G0CuigdstnuE="
+      "hash": "sha256-+dCMZiMuzyCsm1dlPpVW/R8h6VbnLK4rp8+CnjA+foY="
     }
   }
 }
