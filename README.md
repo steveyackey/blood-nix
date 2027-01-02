@@ -463,4 +463,5 @@ kept as an alternative devenv.sh shell for working on this repository.
 
 ## License
 
-MIT (Blood and the vendored editor files are MIT, Copyright (c) 2026 Anomaly).
+[MIT](LICENSE). Blood and the vendored editor files are MIT too, Copyright (c) 2026
+Anomaly.
